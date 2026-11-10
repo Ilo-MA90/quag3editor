@@ -1,0 +1,6 @@
+quagmire3-level 1
+name Boost Gap
+start 40 320
+floor 20,330 300,330
+floor goal 420,330 620,330
+item boost 140 318
