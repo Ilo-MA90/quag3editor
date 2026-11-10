@@ -1,1 +1,19 @@
-
+name: Build Quagmire 3 for Mac
+on: workflow_dispatch   # runs when you press the "Run workflow" button
+jobs:
+  mac:
+    runs-on: macos-14   # Apple Silicon (M1) Mac
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install SDL2
+        run: brew install sdl2
+      - name: Build and self-test
+        run: |
+          make CXX=clang++ CXXFLAGS="-O2 -mmacosx-version-min=14.0"
+          ./quagmire3 --selftest levels
+      - name: Make the app and disk image
+        run: bash mac/make_app.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Quagmire3-Mac
+          path: dist/Quagmire 3.dmg
