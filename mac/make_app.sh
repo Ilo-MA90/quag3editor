@@ -17,17 +17,22 @@ for s in 16 32 128 256 512; do
 done
 iconutil -c icns dist/icon.iconset -o "$APP/Contents/Resources/Quagmire3.icns"
 
-# put SDL2 inside the app so nothing else needs installing
+# SDL2 is normally built into the program (static). If it was linked as a separate library, put that inside the app.
 SDL=$(otool -L quagmire3 | awk '/libSDL2/ {print $1; exit}')
-NAME=$(basename "$SDL")
-cp "$SDL" "$APP/Contents/Frameworks/$NAME"
-chmod u+w "$APP/Contents/Frameworks/$NAME"
-install_name_tool -id "@executable_path/../Frameworks/$NAME" "$APP/Contents/Frameworks/$NAME"
-install_name_tool -change "$SDL" "@executable_path/../Frameworks/$NAME" "$APP/Contents/MacOS/Quagmire3"
-if otool -L "$APP/Contents/Frameworks/$NAME" | grep -q /opt/homebrew; then echo "SDL2 needs other Homebrew libraries:"; otool -L "$APP/Contents/Frameworks/$NAME"; exit 1; fi
+if [ -n "$SDL" ]; then
+  NAME=$(basename "$SDL")
+  cp "$SDL" "$APP/Contents/Frameworks/$NAME"
+  chmod u+w "$APP/Contents/Frameworks/$NAME"
+  install_name_tool -id "@executable_path/../Frameworks/$NAME" "$APP/Contents/Frameworks/$NAME"
+  install_name_tool -change "$SDL" "@executable_path/../Frameworks/$NAME" "$APP/Contents/MacOS/Quagmire3"
+  codesign --force --sign - "$APP/Contents/Frameworks/$NAME"
+else
+  echo "SDL2 is built into the program"
+fi
+if otool -L "$APP/Contents/MacOS/Quagmire3" | grep -q /opt/homebrew; then echo "The program needs Homebrew libraries:"; otool -L "$APP/Contents/MacOS/Quagmire3"; exit 1; fi
+otool -l "$APP/Contents/MacOS/Quagmire3" | grep -A4 LC_BUILD_VERSION | grep minos || true   # shows the oldest macOS it runs on
 
 # sign for this Mac only (no Apple developer account): needed for Apple Silicon to run it
-codesign --force --sign - "$APP/Contents/Frameworks/$NAME"
 codesign --force --sign - "$APP"
 codesign --verify --verbose "$APP"
 

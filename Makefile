@@ -6,7 +6,8 @@ SRC := src/app.cpp src/gfx.cpp src/world.cpp src/selftest.cpp
 HDR := src/gfx.h src/world.h src/font_atlas.inc
 CXXFLAGS ?= -O2
 ALL_FLAGS = $(CXXFLAGS) -std=c++17 -Wall -Wextra $(shell sdl2-config --cflags)
-ALL_LIBS = $(LDLIBS) $(shell sdl2-config --libs)
+SDL_LIBS ?= $(shell sdl2-config --libs)
+ALL_LIBS = $(LDLIBS) $(SDL_LIBS)
 
 quagmire3: $(SRC) $(HDR)
 	$(CXX) $(ALL_FLAGS) $(SRC) -o $@ $(LDFLAGS) $(ALL_LIBS)
