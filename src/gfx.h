@@ -25,5 +25,6 @@ struct Gfx {
     void roundRect(float x, float y, float w, float h, float rad, Col c);
     float text(const std::string& s, float x, float y, float size, Col c, bool bold = false);   // returns the width
     float textWidth(const std::string& s, float size, bool bold = false);
+    int textWrap(const std::string& s, float x, float y, float w, float size, Col c, bool bold = false);   // returns the lines used
     void clip(const SDL_FRect* rc);
 };

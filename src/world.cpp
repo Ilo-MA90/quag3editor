@@ -8,6 +8,7 @@
 
 void Floor::build() {
     segs.clear();
+    if (pts.size() >= 2 && pts.back().x < pts.front().x) std::reverse(pts.begin(), pts.end());   // floors run left to right, so their top is always up
     for (size_t i = 0; i + 1 < pts.size(); i++) {
         Seg s{pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, 0, 0, 0};
         float dx = s.x2 - s.x1, dy = s.y2 - s.y1;
@@ -39,6 +40,7 @@ std::string Level::save() const {
     std::ostringstream o;
     o << "quagmire3-level 1\n";
     o << "name " << name << "\n";
+    if (background != 1) o << "background " << background << "\n";
     o << "start " << num(start.x) << " " << num(start.y) << "\n";
     for (auto& f : floors) {
         if (f.pts.size() < 2) continue;
@@ -48,6 +50,7 @@ std::string Level::save() const {
     }
     for (auto& it : items) o << "item " << kItemNames[it.type] << " " << num(it.p.x) << " " << num(it.p.y) << "\n";
     for (auto& p : pads) o << "pad " << p.pair << " " << num(p.p.x) << " " << num(p.p.y) << "\n";
+    for (auto& e : enemies) o << "enemy " << e.type << " " << num(e.x) << " " << num(e.y) << " " << (enemyFacesRight(e) ? "right" : "left") << " " << e.w6 << " " << e.wA << "\n";
     return o.str();
 }
 
@@ -65,6 +68,7 @@ bool Level::load(const std::string& text, std::string* err) {
         auto bad = [&](const char* why) { if (err) *err = "line " + std::to_string(n) + ": " + why; return false; };
         if (key == "quagmire3-level") { header = true; }
         else if (key == "name") { std::string rest; std::getline(ls, rest); size_t b = rest.find_first_not_of(' '); L.name = b == std::string::npos ? "" : rest.substr(b); }
+        else if (key == "background") { if (!(ls >> L.background)) return bad("background needs a number 1-10"); L.background = std::max(1, std::min(10, L.background)); }
         else if (key == "start") { if (!(ls >> L.start.x >> L.start.y)) return bad("start needs x and y"); }
         else if (key == "floor") {
             Floor f; std::string tok;
@@ -83,6 +87,18 @@ bool Level::load(const std::string& text, std::string* err) {
             it.type = -1; for (int i = 0; i < ITEM_TYPES; i++) if (t == kItemNames[i]) it.type = i;
             if (it.type < 0) return bad("unknown item type");
             L.items.push_back(it);
+        } else if (key == "enemy") {
+            Enemy e; std::string face;
+            if (!(ls >> e.type >> e.x >> e.y)) return bad("enemy needs a type, x and y");
+            const EnemyInfo* in = enemyInfo(e.type);
+            if (in) { e.w6 = in->w6; e.wA = in->wA; }
+            if (ls >> face) {
+                std::vector<int> v; int k; while (ls >> k) v.push_back(k);
+                if (v.size() >= 4) { e.w6 = v[0]; e.wA = v[2]; }             // older files: Sammy's four record words
+                else { if (v.size() > 0) e.w6 = v[0]; if (v.size() > 1) e.wA = v[1]; }
+                setEnemyFacing(e, face != "left");
+            } else setEnemyFacing(e, true);
+            L.enemies.push_back(e);
         } else if (key == "pad") {
             Pad p; if (!(ls >> p.pair >> p.p.x >> p.p.y)) return bad("pad needs a number, x and y");
             L.pads.push_back(p);
@@ -129,10 +145,86 @@ bool loadParams(const std::string& text, Params& P) {
 }
 
 // ---------- movement ----------
+std::vector<Plat> levelPlats(const Level& L) {
+    std::vector<Plat> out;
+    for (size_t i = 0; i < L.floors.size(); i++)
+        for (const Seg& g : L.floors[i].segs) {
+            Plat p; p.on = true; p.floor = (int)i;
+            p.l = (short)std::lround(std::min(g.x1, g.x2)); p.r = (short)std::lround(std::max(g.x1, g.x2));
+            p.y = (short)std::lround(std::min(g.y1, g.y2));
+            if (p.r > p.l) out.push_back(p);
+        }
+    return out;
+}
+
 Sammy newSammy(const Level& L, Vec2 at) {
     Sammy s; s.x = at.x; s.y = at.y;
     s.itemsLeft.assign(L.items.size(), true);
+    s.plats = levelPlats(L);
+    for (size_t i = 0; i < L.enemies.size(); i++) s.foes.push_back(makeFoe(L.enemies[i], (int)i + 2, s.plats));
     return s;
+}
+
+// Sammy's box as the enemies see it
+static QR sammyBox(const Sammy& s) {
+    int l = (int)std::lround(s.x - 8.5f), b = (int)std::lround(s.y);
+    return mkRect(l, b - (s.ducking ? 23 : 44), l + 17, b);
+}
+
+// one of Sammy's ticks for the enemies (every 2nd frame), in the original's order:
+// enemies move, rocks move, enemies are drawn (their "last drawn" box is updated), rocks hit enemies
+static void enemyTick(Sammy& s, bool present, const Params&) {
+    std::vector<RockView> rocks;
+    for (auto& sh : s.shots) { RockView v; v.r = mkRect((int)sh.x - 2, (int)sh.y - 2, (int)sh.x + 2, (int)sh.y + 2); v.dx = sh.dx; v.age = sh.age; rocks.push_back(v); }
+    FoeWorld w;
+    w.sam = sammyBox(s);
+    w.health = &s.health; w.score = &s.score; w.gas = &s.gas; w.lives = &s.lives; w.ammo = &s.ammo;
+    w.sState = present ? 0 : 1;
+    w.samGround = present && s.mode == Sammy::GROUND; w.samFloor = w.samGround ? s.g : -1;
+    w.samRotor = s.rotor; w.samLeft = s.facing < 0;
+    w.plats = &s.plats; w.rocks = &rocks; w.foes = &s.foes; w.boss = s.boss; w.rng = s.rng;
+    for (auto& f : s.foes) stepFoe(f, w);
+    s.boss = w.boss; s.rng = w.rng;
+    for (int id : w.sounds) s.sounds.push_back(id);
+    for (size_t i = 0; i + 2 < w.drops.size(); i += 3) s.drops.push_back({w.drops[i], (float)w.drops[i + 1], (float)w.drops[i + 2], true});
+    if (w.knock && present && s.mode == Sammy::GROUND && !s.rotor) {   // tripped by a snake: Sammy is thrown up a little
+        s.mode = Sammy::AIR; s.vx = s.sp * s.dir; s.vy = -2.5f; s.launchT = 99; s.leftG = -1; s.hasTakeoff = false;
+    }
+}
+static void enemiesDrawn(Sammy& s) { for (auto& f : s.foes) if (f.visible()) f.p = f.r; }
+static void rocksHitEnemies(Sammy& s) {
+    std::vector<RockView> none;
+    FoeWorld w; w.score = &s.score; w.health = &s.health; w.rocks = &none; w.rng = s.rng;
+    for (size_t i = 0; i < s.shots.size();) {
+        const Shot& sh = s.shots[i];
+        QR rr = mkRect((int)sh.x - 2, (int)sh.y - 2, (int)sh.x + 2, (int)sh.y + 2);
+        bool used = false;
+        for (auto& f : s.foes) if (rockHitsFoe(f, rr, w)) { used = true; s.events |= EV_SHOT_HIT; break; }
+        if (used) s.shots.erase(s.shots.begin() + i); else i++;
+    }
+}
+
+// Sammy gives an extra life at 10,000 and at 20,000 points (CODE 2 $580A)
+static void scoreLives(Sammy& s, long before) {
+    if ((s.score >= 10000 && before < 10000) || (s.score >= 20000 && before < 20000)) { s.lives++; s.sounds.push_back(412); }
+}
+
+// Sammy's own item types (dropped by enemies): what they do when picked up, as in Sammy (CODE 6 $3E58)
+static void pickUp(Sammy& s, int type) {
+    switch (type) {
+    case 1: s.health = std::min(kHealthMax, s.health + 60); break;
+    case 2: s.health -= 45; break;
+    case 3: s.ammo = std::min(20, s.ammo + 5); break;
+    case 4: s.ammo = std::min(20, s.ammo + 3); break;
+    case 6: s.health = kHealthMax; break;
+    case 7: s.lives++; break;
+    case 8: s.score += 5000; break;
+    case 9: s.health = 0; break;
+    case 10: s.score /= 2; break;
+    case 11: s.score = 0; break;
+    case 12: s.gas = std::min(kGasMax, s.gas + kFuelCan); break;
+    case 13: s.boost = 6 * 60; break;
+    }
 }
 
 static void setPos(Sammy& s, const Seg& g) { s.x = g.x1 + g.tx * s.along; s.y = g.y1 + g.ty * s.along; }
@@ -181,8 +273,23 @@ void stepSammy(const Level& L, Sammy& s, const Params& P, const Input& in) {
     s.events = 0;
     if (s.won || s.dead) return;
     s.t++;
+    s.sounds.clear();
+    const bool tick = s.t % 2 == 0;                                     // Sammy's game runs 30 ticks a second
+    if (s.respawnT > 0) {                                               // lost a life: reappear at the start
+        if (tick) { enemyTick(s, false, P); enemiesDrawn(s); }          // enemies keep going while Sammy is away
+        if (--s.respawnT == 0) {
+            Sammy n = newSammy(L, L.start);
+            n.foes = s.foes; n.itemsLeft = s.itemsLeft; n.lives = s.lives; n.t = s.t; n.trail = s.trail; n.ammo = s.ammo;
+            n.score = s.score; n.boss = s.boss; n.rng = s.rng; n.drops = s.drops;
+            s = n;
+        }
+        return;
+    }
+    const int healthBefore = s.health;
     if (s.boost > 0) s.boost--;
     s.ducking = in.down && s.mode == Sammy::GROUND && !s.rotor;
+    s.duckT = s.ducking ? s.duckT + 1 : 0;
+    const int prevDir = s.dir; const float prevSp = s.sp; const bool wasGround = s.mode == Sammy::GROUND;
     const int want = s.ducking ? 0 : (in.right ? 1 : 0) - (in.left ? 1 : 0);
 
     // rotor: X switches it on (needs gas) or off; it uses gas while on, more while climbing
@@ -284,23 +391,36 @@ void stepSammy(const Level& L, Sammy& s, const Params& P, const Input& in) {
             setPos(s, sg);
             s.events |= EV_LAND;
         }
-        if (s.y > kLevelH + 40) { s.dead = true; s.events |= EV_FELL; rotorOff(s); }
+        if (s.y > kLevelH + 40) { s.health = 0; s.events |= EV_FELL; rotorOff(s); }
     }
 
-    // shots: Sammy's diamond aim - 8 px per frame split between across and up/down by the aim band
-    if (in.firePressed && (int)s.shots.size() < kMaxShots) {
-        int b = std::max(1, std::min(kAimBands, in.aim));
-        float vy = (float)(b - kAimLevel), vx = (kShotSpeed - std::fabs(vy)) * s.facing;
-        float hy = s.ducking ? 14.0f : 23.0f;
-        s.shots.push_back({s.x + s.facing * 6.0f, s.y - hy, vx, vy});
-        s.events |= EV_FIRE;
-    }
-    for (size_t i = 0; i < s.shots.size();) {
+    // rocks, as measured in Sammy: fire starts the throw; 10 frames later the rock leaves Sammy's hand.
+    // Aim band b gives dy = b - 9 and dx = 8 - |dy| (towards where Sammy faces). Rocks move every 2nd frame,
+    // and fall 1 px per move faster every 5 moves. Sammy carries 10 rocks; 5 can be in the air at once.
+    if (tick) { long before = s.score; enemyTick(s, true, P); scoreLives(s, before); }
+    if (tick) for (size_t i = 0; i < s.shots.size();) {
         Shot& sh = s.shots[i];
-        float nx = sh.x + sh.vx, ny = sh.y + sh.vy; bool gone = nx < -20 || nx > kLevelW + 20 || ny < -20 || ny > kLevelH + 20;
-        for (size_t gi = 0; gi < L.floors.size() && !gone; gi++) for (auto& sg : L.floors[gi].segs) { Hit h; if (segHit(sh.x, sh.y, nx, ny, sg, h)) { gone = true; s.events |= EV_SHOT_HIT; break; } }
+        float nx = sh.x + sh.dx, ny = sh.y + sh.dy + (float)((sh.age + 3) / 5); sh.age++;
+        bool gone = nx < -10 || nx > kLevelW + 10 || ny > kLevelH + 10 || ny < -400;     // rocks fly through floors, as in Sammy
         if (gone) s.shots.erase(s.shots.begin() + i); else { sh.x = nx; sh.y = ny; i++; }
     }
+    if (tick) { long before = s.score; enemiesDrawn(s); rocksHitEnemies(s); scoreLives(s, before); }
+    if (in.firePressed && s.throwT == 0 && s.ammo > 0 && (int)s.shots.size() < kMaxShots && !s.rotor) {
+        s.throwT = 1; s.throwAim = std::max(1, std::min(kAimBands, in.aim)); s.ammo--; s.events |= EV_FIRE;
+    } else if (s.throwT > 0) {
+        s.throwT++;
+        if (s.throwT == kThrowDelay) {
+            int dy = s.throwAim - kAimLevel, dx = (kRockSpeed - std::abs(dy)) * s.facing;
+            s.shots.push_back({s.x + s.facing * 19.5f, s.y - (s.ducking ? 14.0f : 27.0f), dx, dy, 0});
+        }
+        if (s.throwT >= kThrowDelay + 2) s.throwT = 0;
+    }
+    // drawing state: rolling distance, setting off, turning round, rotor spin
+    if (s.mode == Sammy::GROUND || s.rotor) s.rollDist += s.mode == Sammy::GROUND ? s.sp : std::fabs(s.vx);
+    if (s.dir != prevDir && wasGround) { s.animKind = 2; s.animT = 0; s.animFace = prevDir; }
+    else if (wasGround && prevSp < 0.01f && s.sp > 0.01f && s.animKind == 0) { s.animKind = 1; s.animT = 0; }
+    if (s.animKind) { s.animT++; if (s.animT >= (s.animKind == 1 ? 6 : 16)) s.animKind = 0; }
+    s.rotorT2 = s.rotor ? s.rotorT2 + 1 : 0;
 
     // items
     for (size_t i = 0; i < L.items.size() && i < s.itemsLeft.size(); i++) {
@@ -334,6 +454,18 @@ void stepSammy(const Level& L, Sammy& s, const Params& P, const Input& in) {
         }
     }
     if (s.mode == Sammy::GROUND && L.floors[s.g].goal) { s.won = true; s.events |= EV_GOAL; }
+    // items dropped by enemies
+    for (auto& d : s.drops) if (d.on && std::fabs(s.x - d.x) < 12 && s.y > d.y - 20 && s.y < d.y + 30) { d.on = false; pickUp(s, d.type); s.events |= EV_PICKUP; }
+    // the enemies took health (each type does its own damage, as in Sammy); none left loses a life
+    if (!s.won) {
+        if (s.health < healthBefore) { s.hurtT = 8; s.events |= EV_HURT; } else if (s.hurtT > 0) s.hurtT--;
+        if (s.health <= 0) {
+            s.health = 0;
+            s.lives--; s.events |= EV_LIFE_LOST; rotorOff(s); s.shots.clear();
+            if (s.lives <= 0) { s.lives = 0; s.dead = true; }
+            else s.respawnT = kRespawnFrames;
+        }
+    }
     s.trail.push_back({s.x, s.y});
     if (s.trail.size() > 900) s.trail.erase(s.trail.begin());
 }

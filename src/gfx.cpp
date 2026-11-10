@@ -127,3 +127,17 @@ void Gfx::clip(const SDL_FRect* rc) {
     SDL_Rect c{(int)std::floor(rc->x), (int)std::floor(rc->y), (int)std::ceil(rc->w), (int)std::ceil(rc->h)};
     SDL_RenderSetClipRect(r, &c);
 }
+
+int Gfx::textWrap(const std::string& s, float x, float y, float w, float size, Col c, bool bold) {
+    std::string line, word; int lines = 0;
+    auto flush = [&]() { text(line, x, y + lines * (size + 4), size, c, bold); lines++; line.clear(); };
+    for (size_t i = 0; i <= s.size(); i++) {
+        if (i == s.size() || s[i] == ' ') {
+            std::string t = line.empty() ? word : line + " " + word;
+            if (!line.empty() && textWidth(t, size, bold) > w) { flush(); line = word; } else line = t;
+            word.clear();
+        } else word += s[i];
+    }
+    if (!line.empty()) flush();
+    return lines;
+}

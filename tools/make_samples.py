@@ -12,23 +12,44 @@ def join(*parts):
     return o
 def n(v): return str(int(round(v))) if abs(v - round(v)) < 0.05 else '%.1f' % v
 def floor(pts, goal=False): return 'floor' + (' goal' if goal else '') + ''.join(' %s,%s' % (n(x), n(y)) for x, y in pts)
-def write(fn, name, start, floors, items=(), pads=()):
-    L = ['quagmire3-level 1', 'name ' + name, 'start %s %s' % (n(start[0]), n(start[1]))] + floors
+def write(fn, name, start, floors, items=(), pads=(), bg=1, enemies=()):
+    L = ['quagmire3-level 1', 'name ' + name] + (['background %d' % bg] if bg != 1 else []) + ['start %s %s' % (n(start[0]), n(start[1]))] + floors
     L += ['item %s %s %s' % (t, n(x), n(y)) for t, x, y in items] + ['pad %d %s %s' % (p, n(x), n(y)) for p, x, y in pads]
+    L += ['enemy %d %s %s %s %d %d' % (t, n(x), n(y), f, *ps) for t, x, y, f, ps in enemies]
     open(os.path.join(out, fn), 'w').write('\n'.join(L) + '\n')
 drop = join([(30, 70), (96, 70)], arc(96, 92, 22, -90, 0, 8), [(118, 200)], arc(178, 200, 60, 180, 90, 14), [(196, 260)], arc(196, 200, 60, 90, 60, 6))
 write('001 The Drop.q3l', 'The Drop', (52, 60), [floor(drop), floor([(480, 240), (560, 240)], True)])
 write('002 The Drop - Hard.q3l', 'The Drop: Hard', (52, 60), [floor(drop), floor([(440, 240), (500, 240)], True)])
-write('003 Boost Gap.q3l', 'Boost Gap', (40, 320), [floor([(20, 330), (300, 330)]), floor([(420, 330), (620, 330)], True)], items=[('boost', 140, 318)])
-hills = [(x, 330 - 40 * math.sin((x - 20) / 95) - 25 * math.sin((x - 20) / 41)) for x in range(20, 571, 10)]
-write('004 Hills.q3l', 'Hills', (40, 300), [floor(hills), floor([(0, 470), (640, 470)]), floor([(hills[-1][0], hills[-1][1] + 1), (635, hills[-1][1] + 1)], True)])
+write('003 Boost Gap.q3l', 'Boost Gap', (40, 320), [floor([(20, 330), (300, 330)]), floor([(420, 330), (620, 330)], True)], items=[('boost', 140, 318)], bg=2)
+hills = [(x, 290 - 40 * math.sin((x - 20) / 95) - 25 * math.sin((x - 20) / 41)) for x in range(20, 571, 10)]
+write("004 Hills.q3l", "Hills", (40, 260), [floor(hills), floor([(0, 390), (640, 390)]), floor([(hills[-1][0], hills[-1][1] + 1), (635, hills[-1][1] + 1)], True)], bg=3)
 # teleporter maze: four ledges you can't jump between; rolling right takes you through the pads to the goal
-write('005 Pad Maze.q3l', 'Pad Maze', (40, 400), [
-    floor([(20, 410), (200, 410)]), floor([(440, 410), (620, 410)]), floor([(20, 250), (200, 250)]), floor([(440, 250), (620, 250)]),
+write('005 Pad Maze.q3l', 'Pad Maze', (40, 370), [
+    floor([(20, 380), (200, 380)]), floor([(440, 380), (620, 380)]), floor([(20, 250), (200, 250)]), floor([(440, 250), (620, 250)]),
     floor([(230, 100), (410, 100)], True)],
     # 1-4 lead to the goal; 5 is a trap whose partner hangs over the pit, so jump over it
-    pads=[(1, 170, 410), (1, 470, 410), (2, 590, 410), (2, 50, 250), (3, 170, 250), (3, 470, 250), (4, 590, 250), (4, 260, 100),
+    bg=4, pads=[(1, 170, 380), (1, 470, 380), (2, 590, 380), (2, 50, 250), (3, 170, 250), (3, 470, 250), (4, 590, 250), (4, 260, 100),
           (5, 110, 250), (5, 320, 330)])
 # rotor: a fuel can, and a goal ledge too high to jump to
-write('006 Up and Over.q3l', 'Up and Over', (40, 400), [floor([(20, 410), (620, 410)]), floor([(440, 150), (620, 150)], True)], items=[('fuel', 200, 398)])
+write('006 Up and Over.q3l', 'Up and Over', (40, 370), [floor([(20, 380), (620, 380)]), floor([(440, 150), (620, 150)], True)], items=[('fuel', 200, 370)], bg=5)
+print(sorted(os.listdir(out)))
+# enemies (all running Sammy's own routines). y is the top of the enemy's box: on a floor it sits at floor y + Sammy's offset.
+write('007 Bird Walk.q3l', 'Bird Walk', (40, 340), [floor([(20, 350), (620, 350)]), floor([(100, 200), (540, 200)]), floor([(560, 120), (630, 120)], True)],
+      enemies=[(3, 500, 323, 'left', (1, 45)), (3, 120, 173, 'right', (1, 40))], bg=6)
+G = 380
+write('008 Bat Cave.q3l', 'Bat Cave', (40, G - 10), [floor([(20, G), (530, G)]), floor([(150, 250), (500, 250)]), floor([(555, G), (620, G)], True)],
+      enemies=[(7, 200, 256, 'right', (1, 1)), (7, 300, 256, 'right', (1, 1)), (7, 420, 256, 'right', (1, 1)),
+               (8, 230, G - 3, 'right', (10, 40)), (8, 380, G - 3, 'right', (5, 30)), (1, 300, 240, 'right', (1, 8))], bg=7)
+write('009 Patrols.q3l', 'Patrols', (40, G - 10), [floor([(20, G), (530, G)]), floor([(40, 290), (300, 290)]), floor([(340, 290), (600, 290)]), floor([(555, G), (620, G)], True)],
+      enemies=[(22, 300, G - 15, 'left', (1, 2)), (15, 150, 258, 'right', (6, -6)), (18, 400, 284, 'left', (1, 1)), (19, 450, G - 38, 'left', (1, 1))], bg=8)
+write('010 Sky Raiders.q3l', 'Sky Raiders', (40, G - 10), [floor([(20, G), (530, G)]), floor([(200, 260), (440, 260)]), floor([(555, G), (620, G)], True)],
+      items=[('fuel', 150, G - 10)],
+      enemies=[(5, 600, 150, 'left', (2, 5)), (24, 0, 60, 'left', (1, 0)), (17, 300, 253, 'left', (1, 1)), (21, 480, 0, 'right', (1, 4)),
+               (21, 520, 0, 'left', (1, 6)), (16, 320, 100, 'right', (2, 10))], bg=9)
+write('011 Contraptions.q3l', 'Contraptions', (40, G - 10), [floor([(20, G), (530, G)]), floor([(60, 250), (580, 250)]), floor([(555, G), (620, G)], True)],
+      enemies=[(4, 120, G - 47, 'right', (150, 1)), (11, 420, G - 32, 'right', (1, 1)), (13, 300, 238, 'right', (2, 2)),
+               (9, 330, G - 5, 'right', (2, 0)), (20, 560, 180, 'left', (5, 180)), (2, 250, G - 23, 'left', (1, 50))], bg=10)
+write('012 Odd Folk.q3l', 'Odd Folk', (40, G - 10), [floor([(20, G), (530, G)]), floor([(60, 250), (580, 250)]), floor([(555, G), (620, G)], True)],
+      enemies=[(14, 500, 207, 'left', (5, 5)), (23, 120, 220, 'right', (2, 12)), (12, 300, 218, 'right', (3, 3)), (6, 600, G - 9, 'right', (30, 2)),
+               (1, 380, G - 10, 'left', (1, 12))], bg=3)
 print(sorted(os.listdir(out)))

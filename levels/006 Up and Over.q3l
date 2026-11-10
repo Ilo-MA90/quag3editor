@@ -1,6 +1,7 @@
 quagmire3-level 1
 name Up and Over
-start 40 400
-floor 20,410 620,410
+background 5
+start 40 370
+floor 20,380 620,380
 floor goal 440,150 620,150
-item fuel 200 398
+item fuel 200 370

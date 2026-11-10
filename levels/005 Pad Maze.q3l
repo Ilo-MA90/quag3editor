@@ -1,14 +1,15 @@
 quagmire3-level 1
 name Pad Maze
-start 40 400
-floor 20,410 200,410
-floor 440,410 620,410
+background 4
+start 40 370
+floor 20,380 200,380
+floor 440,380 620,380
 floor 20,250 200,250
 floor 440,250 620,250
 floor goal 230,100 410,100
-pad 1 170 410
-pad 1 470 410
-pad 2 590 410
+pad 1 170 380
+pad 1 470 380
+pad 2 590 380
 pad 2 50 250
 pad 3 170 250
 pad 3 470 250
