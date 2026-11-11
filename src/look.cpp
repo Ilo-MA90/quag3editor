@@ -115,25 +115,32 @@ static const Blade B_SPIN[9] = {{{0, 32, 15, 7}, -2}, {{0, 24, 21, 7}, -5}, {{0,
 void Look::sammyStanding(float x, float y, Uint8 a) { blit(ROBOT, F_STAND.x, F_STAND.y, F_STAND.w, F_STAND.h, x - F_STAND.w / 2.0f, y - F_STAND.h, false, a); }
 
 void Look::sammy(const Sammy& s, Uint8 a) {
-    if (s.respawnT > 0 || s.dead) return;                          // lost a life: gone until he reappears
+    if (s.dead) return;
     if (s.hurtT > 0 && (s.t / 3) % 2) a = (Uint8)(a / 2);         // being hurt: flickers
-    Frame f = F_STAND; int face = s.facing;
-    const bool moving = (s.mode == Sammy::GROUND && s.sp > 0.05f) || (s.rotor && std::fabs(s.vx) > 0.05f);
-    if (s.mode == Sammy::AIR && !s.rotor) f = F_JUMP;
-    else if (s.duckT > 0) f = F_DUCK[std::min(5, (s.duckT - 1) / 2)];
-    else if (s.throwT > 0 && (s.throwT - 1) / 2 < 3) f = F_THROW[(s.throwT - 1) / 2];
-    else if (s.animKind == 2) {                                    // turning round: three frames the old way, then round to the new way
-        int i = std::min(7, s.animT / 2); int old = s.animFace;
-        static const int seq[8] = {0, 1, 2, 1, 0, -1, -2, -3};       // TURN 0..2, TURN 1, TURN 0, FRONT, START 0, START 1
-        int k = seq[i]; face = i < 3 ? old : -old;
-        f = k >= 0 ? F_TURN[k] : k == -1 ? F_FRONT : F_START[-k - 2];
-    } else if (s.animKind == 1) { int i = std::min(2, s.animT / 2); f = i == 0 ? F_FRONT : F_START[i - 1]; }
-    else if (moving) f = F_ROLL[(int)(s.rollDist / 4) % 3];
-    blit(ROBOT, f.x, f.y, f.w, f.h, s.x - f.w / 2.0f, s.y - f.h, face < 0, a);
-    if (s.rotor) {                                                 // rotor: the mast rises, then the blades spin
-        float left = s.x - 8.5f, top = s.y - 44;
-        if (s.rotorT2 < 14) { int h = std::min(7, s.rotorT2 / 2 + 1); blit(ITEMS, 16, 32, 9, h, left + 1, top - h); }
-        else { const Blade& b = B_SPIN[(s.rotorT2 / 2) % 9]; blit(ITEMS, b.f.x, b.f.y, b.f.w, b.f.h, left + b.dx, top - 6); }
+    // Sammy's picture drawn into his box (stretched if they differ, as CopyMask does)
+    // (the original draws left-facing pictures from a mirrored copy of the whole sheet, so it is the same picture flipped)
+    QR fr = s.fr;
+    int sw = fr.r - fr.l, sh = fr.b - fr.t, dw = s.r.r - s.r.l, dh = s.r.b - s.r.t;
+    if (sw > 0 && sh > 0 && dw > 0 && dh > 0 && tex[ROBOT]) {
+        SDL_Rect src{fr.l, fr.t, sw, sh}, dst{s.r.l, s.r.t, dw, dh};
+        SDL_SetTextureAlphaMod(tex[ROBOT], a);
+        SDL_RenderCopyEx(r, tex[ROBOT], &src, &dst, 0, nullptr, s.face ? SDL_FLIP_NONE : SDL_FLIP_HORIZONTAL);
+        SDL_SetTextureAlphaMod(tex[ROBOT], 255);
+    }
+    // the rotor (CODE 3 $1136): blades centred over his (narrowed) box, 6 px above his head; the mast as it rises
+    int dl, dr; sammyNarrowing(s, dl, dr);
+    int nl = s.r.l + dl, nr = s.r.r + dr, nt = s.r.t;
+    if (s.rotor) {
+        // the picture drawn is the one before the blade counter moved on: indexed by the counter's new value 20..29
+        static const short B[10][5] = {{14, 64, 29, 71, 15}, {16, 32, 25, 39, 9}, {0, 32, 15, 39, 15}, {0, 24, 21, 31, 21}, {0, 16, 25, 23, 25},
+                                       {0, 8, 29, 15, 29}, {0, 0, 33, 7, 33}, {0, 40, 29, 47, 29}, {4, 48, 29, 55, 25}, {8, 56, 29, 63, 21}};
+        int k = std::max(0, std::min(9, s.rsub - 20)); const short* b = B[k];
+        int w = b[4], x = nl - (w - (nr - nl)) / 2;
+        blit(ITEMS, b[0], b[1], b[2] - b[0], b[3] - b[1], (float)x, (float)(nt - 6), false, a);
+    } else if (s.runfold && s.rsub > 0) {                          // unfolding (1..7) or folding away (17..10)
+        int h = s.rsub < 10 ? s.rsub - 1 : s.rsub + 1 - 10;        // (drawn before the counter moved on)
+        h = std::max(0, std::min(9, h));
+        if (h > 0) blit(ITEMS, 16, 32, 9, h, (float)(nl + 1), (float)(nt - h), false, a);
     }
 }
 
@@ -191,10 +198,11 @@ void Look::drops(const Sammy& s) {
         case 3: src = mkRect(107, 14, 117, 20); break;
         case 4: src = mkRect(107, 21, 117, 26); break;
         case 5: src = mkRect(107, 26, 117, 29); break;
-        case 12: blit(ITEMS, 0, 64, 11, 9, d.x - 5.5f, d.y - 9); continue;
-        default: blit(MISC, 38, 32, 7, 13, d.x - 3.5f, d.y - 13); continue;
+        case 12: { QR b = dropBox(12, d.x, d.y); blit(ITEMS, 0, 64, 11, 9, b.l, b.t); continue; }
+        default: { QR b = dropBox(13, d.x, d.y); blit(MISC, 38, 32, 7, 13, b.l, b.t); continue; }
         }
-        int w = src.r - src.l, h = src.b - src.t, x = (int)std::lround(d.x) - w / 2, y = (int)std::lround(d.y) - h;
+        QR b = dropBox(d.type, d.x, d.y);                              // Sammy places it by its left edge, on the floor
+        int w = src.r - src.l, h = src.b - src.t, x = b.l, y = b.b - h;
         piece(sh, src, mkRect(x, y, x + w, y + h));
     }
 }

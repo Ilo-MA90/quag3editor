@@ -46,10 +46,14 @@ const EnemyInfo* enemyInfo(int type) {
     return nullptr;
 }
 
+// Sammy's Random(n) (CODE 1 $5F5A): the Mac's own Random() (seed * 16807 mod 2^31 - 1, low 16 bits as a signed
+// number), made positive, scaled to 1..n
 int FoeWorld::random(int n) {
-    rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
-    long v = (long)((rng >> 9) & 0x7FFF);
-    return n <= 0 ? 1 : (int)(v * n / 32768) + 1;
+    if (rng == 0) rng = 1;
+    rng = (uint32_t)(((uint64_t)rng * 16807u) % 2147483647u);
+    int r = (int16_t)(rng & 0xFFFF); if (r == -32768) r = 0;
+    long v = r < 0 ? -r : r;
+    return (int)(v * n / 32768) + 1;
 }
 
 // ---------- Sammy's little helpers ----------
@@ -64,6 +68,9 @@ static void FR(Foe& f, int next, int l, int t, int r, int b, int dl, int dt, int
 static void FR(Foe& f, int next, int l, int t, int r, int b) { FR(f, next, l, t, r, b, 0, 0, 0, 0); }
 static bool samOK(const FoeWorld& w) { return w.sState != 0x37 && w.sState != 1 && w.sState != 0x32; }
 static QR samInset(const FoeWorld& w) { return mkRect(w.sam.l + 4, w.sam.t, w.sam.r - 4, w.sam.b); }
+// Sammy's box narrowed as CODE 2 $5B80 does (while he rolls, jumps, aims or throws), which most enemies test against
+static QR samN(const FoeWorld& w) { return mkRect(w.sam.l + w.nL, w.sam.t, w.sam.r + w.nR, w.sam.b); }
+static QR samInsetN(const FoeWorld& w) { return mkRect(w.sam.l + 4 + w.nL, w.sam.t, w.sam.r - 4 + w.nR, w.sam.b); }
 static int g02(int n) {                        // Sammy: round(0.2 * n) through SANE, single precision
     float x = (float)((double)0.2f * (double)n);
     int t = (int)x;
@@ -168,7 +175,7 @@ static void spikes(Foe& f, FoeWorld& w) {
     if (f.st == 500) f.st = 1;
     if (f.st >= 300) {
         QR in = mkRect(f.r.l + 4, f.r.t + 1, f.r.r - 4, f.r.b - 4);
-        if (sect(samInset(w), in) && samOK(w)) kill(w);
+        if (sect(samInsetN(w), in) && samOK(w)) kill(w);
     }
     if (f.st == 1) {
         setR(f.f, 0, 104, 25, 107);
@@ -328,7 +335,7 @@ static void wizard(Foe& f, FoeWorld& w) {
 
 // ---------- 6: nest flyers (CODE 3 $4424) ----------
 static void nestFlyer(Foe& f, FoeWorld& w) {
-    if (sect(samInset(w), f.r) && samOK(w)) hurt(w, 4);
+    if (sect(samInsetN(w), f.r) && samOK(w)) hurt(w, 4);
     if (f.st == 500) {
         score(w, 50); f.f.b--; f.r.t++;
         if (f.r.t > f.r.b) f.st = 10;
@@ -354,8 +361,8 @@ static void nestFlyer(Foe& f, FoeWorld& w) {
         f.wA = (short)(f.r.l - f.p.l + f.wA);
         if (f.st == 20) { f.wC = 1; f.st = 21; } else if (f.st == 22) { f.wC = 2; f.st = 21; }
         if (f.st == 21) f.st = f.wC == 1 ? 22 : 20;
-        if ((f.wA > f.w6 && f.face) || w.random(50) == 25) f.face = f.face ? 0 : 1;
-        if ((f.wA < 0 && f.face != 1) || w.random(50) == 25) f.face = f.face ? 0 : 1;
+        { bool c = f.wA > f.w6 && f.face; bool r = w.random(50) == 25; if (c || r) f.face = f.face ? 0 : 1; }   // (both parts always worked out, as in Sammy)
+        { bool c = f.wA < 0 && f.face != 1; bool r = w.random(50) == 25; if (c || r) f.face = f.face ? 0 : 1; }
         QR a = mkRect(f.r.l + 3, f.r.t, f.r.l + 5, f.r.b);
         int mid = (f.q.r - f.q.l) / 2 + f.q.l;
         QR b = mkRect(mid - 1, f.q.t, mid + 1, f.q.b);
@@ -369,7 +376,7 @@ static void mine(Foe& f, FoeWorld& w) {
         if (f.w6 == 1) setR(f.f, 79, 0, 91, 5); else setR(f.f, 79, 6, 97, 11);
         f.p = f.r;
     }
-    if (sect(samInset(w), f.r) && f.st < 500) f.st = 500;
+    if (sect(samInsetN(w), f.r) && f.st < 500) f.st = 500;
     if (f.st == 500) {
         f.face = 1; setR(f.f, 0, 0, 79, 47); sound(w, 400);
         if (f.w6 == 1) setR(f.r, f.r.l - 33, f.r.t - 21, f.r.r + 34, f.r.b + 21);
@@ -378,7 +385,7 @@ static void mine(Foe& f, FoeWorld& w) {
     }
     if (f.st > 500) {
         QR in = mkRect(f.r.l + 4, f.r.t + 1, f.r.r - 4, f.r.b - 4);
-        if (sect(samInset(w), in) && samOK(w)) {
+        if (sect(samInsetN(w), in) && samOK(w)) {
             if (f.w6 != 1) kill(w);
             else if (f.face) { if (w.health) *w.health /= 2; f.face = 0; }
         }
@@ -570,7 +577,7 @@ static void lancer(Foe& f, FoeWorld& w) {
 // ---------- 15: hopper (CODE 6 $331A) ----------
 static void hopper(Foe& f, FoeWorld& w) {
     QR body = mkRect(f.r.l + 2, f.r.t + 2, f.r.r - 2, f.r.b);
-    if (sect(w.sam, body) && samOK(w) && f.q.l == 5) hurt(w, f.w32);
+    if (sect(samN(w), body) && samOK(w) && f.q.l == 5) hurt(w, f.w32);
     switch (f.st) {
     case 1: FR(f, 2, 282, 0, 299, 32); f.q.l = 1; f.w32 = f.w6; break;
     case 2: case 4: case 6: case 8: case 10: case 12: case 14:
@@ -648,7 +655,7 @@ static void hopper(Foe& f, FoeWorld& w) {
 // ---------- 16/25: red demon (CODE 6 $2670) ----------
 static void demon(Foe& f, FoeWorld& w) {
     QR body = mkRect(f.r.l + 2, f.r.t + 2, f.r.r - 2, f.r.b);
-    if (sect(w.sam, body) && f.st == 35 && samOK(w)) kill(w);
+    if (sect(samN(w), body) && f.st == 35 && samOK(w)) kill(w);
     if (f.st == 500) {
         if (f.w32 > 1 && f.w32 < 30) {
             if (w.boss != 5) f.w6--;
@@ -740,7 +747,7 @@ static void nestPic(Foe& f, int next, int l, int t, int r, int b, int dx, int dy
 }
 static void gasThief(Foe& f, FoeWorld& w) {
     QR body = mkRect(f.r.l + 2, f.r.t + 2, f.r.r - 2, f.r.b);
-    if (sect(w.sam, body) && samOK(w)) {
+    if (sect(samN(w), body) && samOK(w)) {
         if (f.w6 == -100 && w.gas && *w.gas == 0 && f.q.b != 5) { kill(w); f.w6 = -200; }
         if (w.gas) *w.gas = 0;
         f.q.b = 5;
@@ -797,13 +804,16 @@ static void gasThief(Foe& f, FoeWorld& w) {
             setR(f.f, 0, 0, 34, 14);
             f.st = 5; f.w2E = 1;
         }
-        if (f.q.b == 5 || w.random(800) == 5) {
-            f.w2E = 3;
-            if (f.q.b != 5) f.wA = 1;
-            f.q.b = 5;
-            if (f.face) setR(f.r, 650, f.q.t - 25, 684, f.q.t - 11); else setR(f.r, -50, f.q.t - 25, -16, f.q.t - 11);
-            setR(f.f, 0, 0, 34, 14);
-            f.st = 5;
+        {
+            bool hitNow = f.q.b == 5; bool rnd = w.random(800) == 5;   // (both always worked out, as in Sammy)
+            if (hitNow || rnd) {
+                f.w2E = 3;
+                if (f.q.b != 5) f.wA = 1;
+                f.q.b = 5;
+                if (f.face) setR(f.r, 650, f.q.t - 25, 684, f.q.t - 11); else setR(f.r, -50, f.q.t - 25, -16, f.q.t - 11);
+                setR(f.f, 0, 0, 34, 14);
+                f.st = 5;
+            }
         }
         break;
     case 5: FR(f, 6, 0, 15, 34, 26, 0, 3, 0, 0); break;
@@ -835,7 +845,7 @@ static void gasThief(Foe& f, FoeWorld& w) {
     if (f.w2E == 1 || f.w2E == 2) {                // flying at Sammy, following his height
         f.w32 = w.sam.b - 10;
         if (f.w32 > f.w30) addR(f.r, 0, 2, 0, 2);
-        else if (f.w32 < f.w30) addR(f.r, 0, -2, 0, -2);
+        else if (f.w32 < f.w30) { if (w.samRotor) addR(f.r, 0, -1, 0, -1); else addR(f.r, 0, -2, 0, -2); }   // (slower up while his rotor is out)
         f.w30 = f.w32;
         if (f.face != 1) addR(f.r, 5, 0, 5, 0); else addR(f.r, -5, 0, -5, 0);
         if (f.r.r + 5 < -10 && f.face) { f.face = 0; f.st = 2; f.w2E = 0; }
@@ -847,8 +857,8 @@ static void gasThief(Foe& f, FoeWorld& w) {
 
 // ---------- 18: snake (CODE 6 $103C) ----------
 static void snake(Foe& f, FoeWorld& w) {
-    QR s = w.sam; s.t -= 17;
-    if (sect(s, f.r) && samOK(w) && w.health && *w.health > 0 && w.samGround) w.knock = true;
+    QR s = samN(w); s.t -= 17;
+    if (sect(s, f.r) && samOK(w) && w.health && *w.health > 0 && w.samTrack) w.knock = true;   // knocks him off a track
     if (f.st == 500) { f.st = f.w6; f.q.b = 5; score(w, 50); }
     const Plat& pl = f.plat;
     switch (f.st) {
@@ -857,10 +867,12 @@ static void snake(Foe& f, FoeWorld& w) {
         if (f.face) setR(f.f, 0, 56, 21, 62); else setR(f.f, 0, 0, 21, 6);
         setR(f.r, f.r.l, pl.y - 5, f.r.l + 21, pl.y + 1); f.p = f.r;
         f.st = f.face ? 10 : 60; break;
-    case 10:
-        if (f.r.l - 10 < pl.l || w.random(15) == 5 || f.q.b == 5) { FR(f, 21, 0, 49, 19, 55, 2, 0, 0, 0); f.q.b = 1; sound(w, 453); }
+    case 10: {
+        bool endNear = f.r.l - 10 < pl.l; bool rnd = w.random(15) == 5;   // (every part always worked out, as in Sammy)
+        if (endNear || rnd || f.q.b == 5) { FR(f, 21, 0, 49, 19, 55, 2, 0, 0, 0); f.q.b = 1; sound(w, 453); }
         else FR(f, 11, 22, 28, 42, 34, 0, 0, -1, 0);
         break;
+    }
     case 11: FR(f, 12, 22, 35, 40, 41, 0, 0, -2, 0); break;
     case 12: FR(f, 13, 22, 42, 38, 48, 0, 0, -2, 0); break;
     case 13: FR(f, 14, 22, 49, 36, 55, 0, 0, -2, 0); break;
@@ -876,10 +888,12 @@ static void snake(Foe& f, FoeWorld& w) {
     case 25: FR(f, 26, 0, 14, 19, 20); break;
     case 26: FR(f, 27, 0, 7, 19, 13); break;
     case 27: FR(f, 60, 0, 0, 21, 6, 0, 0, 2, 0); f.face = 0; break;
-    case 60:
-        if (f.r.r + 10 > pl.r || w.random(15) == 5 || f.q.b == 5) { FR(f, 71, 0, 7, 19, 13, 0, 0, -2, 0); f.q.b = 1; sound(w, 453); }
+    case 60: {
+        bool endNear = f.r.r + 10 > pl.r; bool rnd = w.random(15) == 5;
+        if (endNear || rnd || f.q.b == 5) { FR(f, 71, 0, 7, 19, 13, 0, 0, -2, 0); f.q.b = 1; sound(w, 453); }
         else FR(f, 61, 22, 0, 42, 6, 1, 0, 0, 0);
         break;
+    }
     case 61: FR(f, 62, 22, 7, 40, 13, 2, 0, 0, 0); break;
     case 62: FR(f, 63, 22, 14, 38, 20, 2, 0, 0, 0); break;
     case 63: FR(f, 64, 22, 21, 36, 27, 2, 0, 0, 0); break;
@@ -946,7 +960,7 @@ static void knight(Foe& f, FoeWorld& w) {
         case 47: { f.w30++; int dy = g02(f.w30); axe(f, f.w2E, 182, 39, 200, 42, 2, dy, 2, dy); if (f.q.t > 500) { f.w2E = 0; f.wA = 0; } break; }
         }
         f.xOn = f.w2E != 0; f.xr = f.q;
-        if (sect(w.sam, f.q) && samOK(w) && w.health && *w.health > 0) kill(w);
+        if (sect(samN(w), f.q) && samOK(w) && w.health && *w.health > 0) kill(w);
         if (f.w2E == 0) { if (f.w6 > 0) f.w6--; if (f.w6 > 2) f.w6 = 2; }
     }
     const Plat& pl = f.plat;
@@ -955,7 +969,8 @@ static void knight(Foe& f, FoeWorld& w) {
         if (f.f.l == 91) f.r.l += 2; else if (f.f.l == 114) f.r.r -= 2; else if (f.f.l == 145) f.r.r += 2; else if (f.f.l == 21) f.r.l -= 2;
         f.wA++;
         bool want = f.wA >= 20 && f.w2E == 0 && std::abs(w.sam.t - f.r.t) < 80;
-        if (want && w.random(8) == 5) {
+        bool rnd = w.random(8) == 5;                               // (always drawn, as in Sammy)
+        if (want && rnd) {
             if (f.b2) FR(f, 70, 164, 0, 184, 38); else FR(f, 80, 0, 0, 20, 38);
             sound(w, 429); break;
         }
@@ -1096,7 +1111,7 @@ static void turret(Foe& f, FoeWorld& w) {
         f.xOn = f.w2E != 200; f.xf = shotF; f.xr = f.q;
         f.w32++;
         if (f.q.b < 0 || f.q.r < -10 || f.q.t > 500 || f.q.l > 650) { f.w32 = 0; f.w30 = 0; f.wC = 0; f.xOn = false; }
-        if (sect(w.sam, f.q) && samOK(w)) kill(w);
+        if (sect(samN(w), f.q) && samOK(w)) kill(w);
     }
     if (f.w2E == 100 && f.st == 8) f.w2E = 200;
     else if (f.w2E == 200) {                       // destroyed: the wreck stays in the background
@@ -1195,7 +1210,7 @@ static void dog(Foe& f, FoeWorld& w) {
 
 // ---------- 23: shadow (CODE 7 $0534) ----------
 static void shadow(Foe& f, FoeWorld& w) {
-    if (f.st == 15 && sect(w.sam, f.r) && samOK(w)) hurt(w, 2);
+    if (f.st == 15 && sect(samN(w), f.r) && samOK(w)) hurt(w, 2);
     if (f.st == 500) {
         if (f.w2E < 10) { if (--f.w6 > 0) sound(w, 440); else sound(w, 442); score(w, 100); }
         f.st = f.w2E;
@@ -1240,7 +1255,7 @@ static void shadow(Foe& f, FoeWorld& w) {
 
 // ---------- 24: bomber (CODE 7 $0004) ----------
 static void bomber(Foe& f, FoeWorld& w) {
-    if (f.w2E > 199 && sect(w.sam, f.q) && samOK(w)) kill(w);
+    if (f.w2E > 199 && sect(samN(w), f.q) && samOK(w)) kill(w);
     if (f.st == 500) { f.st = f.w6; sound(w, 449); score(w, 100); }
     if (f.st == 1 && f.w2E == 0 && w.random(25) == 5) {
         setR(f.r, 0, 0, 0, 0);
@@ -1333,7 +1348,7 @@ static void beam(Foe& f, FoeWorld& w) {
         int y = f.face ? f.r.t + 5 : f.r.t + 39;
         f.beam = true; f.beamR = mkRect(f.r.l + 2, y, f.r.l + f.w6 - 9 + 3, y + 3);
         QR hit = mkRect(f.r.l + 2, y - 1, f.r.l + f.w6 - 9, y + 1);
-        if (sect(samInset(w), hit) && samOK(w)) kill(w);
+        if (sect(samInsetN(w), hit) && samOK(w)) kill(w);
         if (w.foes) for (Foe& b : *w.foes) {      // bats flying through the beam fall
             if (!b.on || b.type != 7 || b.w6 == 500) continue;
             QR u = mkRect(std::min(b.r.l, b.p.l), std::min(b.r.t, b.p.t), std::max(b.r.r, b.p.r), std::max(b.r.b, b.p.b));

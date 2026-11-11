@@ -17,9 +17,10 @@ def write(fn, name, start, floors, items=(), pads=(), bg=1, enemies=()):
     L += ['item %s %s %s' % (t, n(x), n(y)) for t, x, y in items] + ['pad %d %s %s' % (p, n(x), n(y)) for p, x, y in pads]
     L += ['enemy %d %s %s %s %d %d' % (t, n(x), n(y), f, *ps) for t, x, y, f, ps in enemies]
     open(os.path.join(out, fn), 'w').write('\n'.join(L) + '\n')
-drop = join([(30, 70), (96, 70)], arc(96, 92, 22, -90, 0, 8), [(118, 200)], arc(178, 200, 60, 180, 90, 14), [(196, 260)], arc(196, 200, 60, 90, 60, 6))
-write('001 The Drop.q3l', 'The Drop', (52, 60), [floor(drop), floor([(480, 240), (560, 240)], True)])
-write('002 The Drop - Hard.q3l', 'The Drop: Hard', (52, 60), [floor(drop), floor([(440, 240), (500, 240)], True)])
+# The Drop: a long smooth slope builds speed; Sammy flies off its flat end and needs a jump on the edge to reach the goal
+drop = [(30, 100), (90, 100)] + [(90 + 210 * i / 21, 100 + 170 * (1 - math.cos(math.pi * i / 21)) / 2) for i in range(1, 22)] + [(330, 270)]
+write('001 The Drop.q3l', 'The Drop', (52, 90), [floor(drop), floor([(540, 262), (620, 262)], True)])
+write('002 The Drop - Hard.q3l', 'The Drop: Hard', (52, 90), [floor(drop), floor([(560, 262), (630, 262)], True)])
 write('003 Boost Gap.q3l', 'Boost Gap', (40, 320), [floor([(20, 330), (300, 330)]), floor([(420, 330), (620, 330)], True)], items=[('boost', 140, 318)], bg=2)
 hills = [(x, 290 - 40 * math.sin((x - 20) / 95) - 25 * math.sin((x - 20) / 41)) for x in range(20, 571, 10)]
 write("004 Hills.q3l", "Hills", (40, 260), [floor(hills), floor([(0, 390), (640, 390)]), floor([(hills[-1][0], hills[-1][1] + 1), (635, hills[-1][1] + 1)], True)], bg=3)

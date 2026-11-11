@@ -60,7 +60,11 @@ struct FoeWorld {
     QR sam;                        // Sammy's box
     int* health = nullptr; long* score = nullptr; int* gas = nullptr; int* lives = nullptr; int* ammo = nullptr;
     int sState = 0;                // Sammy's state: 1 means not there (reappearing, finished)
-    int samFloor = -1; bool samGround = false, samRotor = false, samLeft = false;
+    // Sammy as the enemies see him (the original's own flags): samFloor -$1800 his platform, samGround -$1817 (set once
+    // he has landed on a platform), samRotor -$180D (rotor out), samLeft -$1802 (his facing byte: true = facing right),
+    // samTrack -$1813 (riding a track)
+    int samFloor = -1; bool samGround = false, samRotor = false, samLeft = false, samTrack = false;
+    int nL = 0, nR = 0;            // how CODE 2 $5B80 narrows his box now (added to its left and right)
     const std::vector<Plat>* plats = nullptr;   // every floor surface
     std::vector<RockView>* rocks = nullptr;
     std::vector<Foe>* foes = nullptr;

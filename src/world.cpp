@@ -159,6 +159,7 @@ std::vector<Plat> levelPlats(const Level& L) {
 
 Sammy newSammy(const Level& L, Vec2 at) {
     Sammy s; s.x = at.x; s.y = at.y;
+    placeSammy(L, s, at);
     s.itemsLeft.assign(L.items.size(), true);
     s.plats = levelPlats(L);
     for (size_t i = 0; i < L.enemies.size(); i++) s.foes.push_back(makeFoe(L.enemies[i], (int)i + 2, s.plats));
@@ -166,10 +167,7 @@ Sammy newSammy(const Level& L, Vec2 at) {
 }
 
 // Sammy's box as the enemies see it
-static QR sammyBox(const Sammy& s) {
-    int l = (int)std::lround(s.x - 8.5f), b = (int)std::lround(s.y);
-    return mkRect(l, b - (s.ducking ? 23 : 44), l + 17, b);
-}
+static QR sammyBox(const Sammy& s) { return s.r; }
 
 // one of Sammy's ticks for the enemies (every 2nd frame), in the original's order:
 // enemies move, rocks move, enemies are drawn (their "last drawn" box is updated), rocks hit enemies
@@ -179,17 +177,15 @@ static void enemyTick(Sammy& s, bool present, const Params&) {
     FoeWorld w;
     w.sam = sammyBox(s);
     w.health = &s.health; w.score = &s.score; w.gas = &s.gas; w.lives = &s.lives; w.ammo = &s.ammo;
-    w.sState = present ? 0 : 1;
-    w.samGround = present && s.mode == Sammy::GROUND; w.samFloor = w.samGround ? s.g : -1;
-    w.samRotor = s.rotor; w.samLeft = s.facing < 0;
+    w.sState = present ? s.st : 1;
+    w.samGround = s.onPlat; w.samFloor = s.plat;                     // the original's own flags (enemies.h)
+    w.samRotor = s.runfold; w.samLeft = s.face != 0; w.samTrack = false;
+    sammyNarrowing(s, w.nL, w.nR);
     w.plats = &s.plats; w.rocks = &rocks; w.foes = &s.foes; w.boss = s.boss; w.rng = s.rng;
     for (auto& f : s.foes) stepFoe(f, w);
     s.boss = w.boss; s.rng = w.rng;
     for (int id : w.sounds) s.sounds.push_back(id);
     for (size_t i = 0; i + 2 < w.drops.size(); i += 3) s.drops.push_back({w.drops[i], (float)w.drops[i + 1], (float)w.drops[i + 2], true});
-    if (w.knock && present && s.mode == Sammy::GROUND && !s.rotor) {   // tripped by a snake: Sammy is thrown up a little
-        s.mode = Sammy::AIR; s.vx = s.sp * s.dir; s.vy = -2.5f; s.launchT = 99; s.leftG = -1; s.hasTakeoff = false;
-    }
 }
 static void enemiesDrawn(Sammy& s) { for (auto& f : s.foes) if (f.visible()) f.p = f.r; }
 static void rocksHitEnemies(Sammy& s) {
@@ -227,47 +223,75 @@ static void pickUp(Sammy& s, int type) {
     }
 }
 
-static void setPos(Sammy& s, const Seg& g) { s.x = g.x1 + g.tx * s.along; s.y = g.y1 + g.ty * s.along; }
-
-static void launch(Sammy& s, const Seg& g, int dirSign) {
-    s.mode = Sammy::AIR;
-    s.vx = g.tx * dirSign * s.sp; s.vy = g.ty * dirSign * s.sp;
-    s.launchT = 0; s.jumped = false; s.takeoffX = s.x; s.hasTakeoff = true; s.leftG = s.g;
-}
-
-struct Hit { float u, v, x, y; };
-// signed distance from a floor segment: positive on its top (landing) side, negative behind/below it
-static float side(float x, float y, const Seg& s) { return (x - s.x1) * s.ty - (y - s.y1) * s.tx; }
-static bool segHit(float ax, float ay, float bx, float by, const Seg& s, Hit& h) {
-    float rx = bx - ax, ry = by - ay, sx = s.x2 - s.x1, sy = s.y2 - s.y1;
-    float den = rx * sy - ry * sx; if (std::fabs(den) < 1e-9f) return false;
-    float qx = s.x1 - ax, qy = s.y1 - ay;
-    float u = (qx * sy - qy * sx) / den, v = (qx * ry - qy * rx) / den;
-    if (u < 0 || u > 1 || v < 0 || v > 1) return false;
-    h = {u, v, ax + rx * u, ay + ry * u};
-    return true;
-}
-
-// Speed rules on the ground. uy = downhill amount along the direction of travel (+ downhill, - uphill).
-static void groundSpeed(Sammy& s, const Params& P, bool held, float uy) {
-    const float M = kBase * P.maxMult;
-    const float taper = (M - kBase) / std::max(1.0f, P.taperSec * 60);
-    const float steep = std::min(1.0f, std::fabs(uy) / 0.7071f);       // 1 at 45 degrees and steeper
-    if (!held) { s.sp = std::max(0.0f, s.sp - 0.35f); return; }          // no direction held: Sammy brakes
-    if (s.boost > 0) { s.sp = std::max(s.sp, M); return; }
-    if (uy > 0.02f) s.sp = std::max(s.sp, kBase) + P.gain * steep;      // downhill: speed builds
-    else if (uy < -0.02f) {                                             // uphill: effort
-        float slow = kBase * (1 - (P.uphillSlow / 100) * steep);
-        if (s.sp > slow) s.sp = std::max(slow, s.sp - P.climbDrain * steep - taper);
-        else s.sp = slow;
-    } else {                                                            // flat: extra speed fades back to base
-        if (s.sp > kBase) s.sp = std::max(kBase, s.sp - taper);
-        else s.sp = kBase;
-    }
-    s.sp = std::min(s.sp, M);
-}
-
 static void rotorOff(Sammy& s) { if (s.rotor) { s.rotor = false; s.events |= EV_ROTOR_OFF; } }
+
+// the items Sammy could pick up (CODE 2 $7126 looks through Sammy's 12 item slots): the level's, then dropped ones
+static QR levelItemBox(const Item& it) {
+    if (it.type == ITEM_FUEL) { int l = (int)std::lround(it.p.x - 5.5f), t = (int)std::lround(it.p.y - 4.5f); return mkRect(l, t, l + 11, t + 9); }
+    int l = (int)std::lround(it.p.x - 3.5f), t = (int)std::lround(it.p.y - 6.5f); return mkRect(l, t, l + 7, t + 13);
+}
+// a dropped item's box, as CODE 5 $2BD2 places Sammy's items: its left edge at x, sitting on the floor at y
+QR dropBox(int type, float x, float y) {
+    int dy = -14, w = 5, h = 14;
+    switch (type) { case 3: dy = -6; w = 10; h = 6; break; case 4: dy = -5; w = 10; h = 5; break; case 5: dy = -3; w = 10; h = 3; break;
+                    case 12: dy = -9; w = 11; h = 9; break; case 13: dy = -13; w = 7; h = 13; break; }
+    int l = (int)std::lround(x), t = (int)std::lround(y) + dy; return mkRect(l, t, l + w, t + h);
+}
+
+// rocks (CODE 2 $755E): where a thrown rock starts (a 4 x 4 box by his hand) and its move per step for each aim band
+static const signed char kRockDy[18] = {0, -7, -8, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8};
+static const signed char kRockDx[18] = {0, 1, 0, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0};
+Shot newRock(const Sammy& s) {
+    int b = std::max(1, std::min(kAimBands, s.aim)), l, t;
+    const QR& r = s.r;
+    if (s.face == 1) {
+        if (b <= 3) { l = r.l + 3; t = r.t - 1; } else if (b <= 7) { l = r.r + 1; t = r.t; } else if (b <= 11) { l = r.r + 1; t = r.t + 15; }
+        else if (b <= 14) { l = r.r + 1; t = r.t + 23; } else { l = r.l + 3; t = r.t + 29; }
+    } else {
+        if (b <= 3) { l = r.r - 7; t = r.t - 1; } else if (b <= 7) { l = r.l - 5; t = r.t; } else if (b <= 11) { l = r.l - 5; t = r.t + 15; }
+        else if (b <= 14) { l = r.l - 5; t = r.t + 23; } else { l = r.r - 7; t = r.t + 29; }
+    }
+    return Shot{(float)(l + 2), (float)(t + 2), kRockDx[b] * (s.face ? 1 : -1), kRockDy[b], 0};
+}
+static void throwRock(Sammy& s) {
+    s.ammo--;
+    if (s.shots.size() >= (size_t)kMaxShots) return;                  // (Sammy has room for 5 rocks in the air)
+    s.events |= EV_FIRE;
+    s.shots.push_back(newRock(s));
+}
+// one step of a rock (CODE 3 $1EF2): across by dx, down by dy plus round(age / 5); false once it is off the screen
+bool moveRock(Shot& sh) {
+    sh.x += sh.dx; sh.y += sh.dy + (float)((2 * sh.age + 5) / 10); sh.age++;
+    QR rr = mkRect((int)sh.x - 2, (int)sh.y - 2, (int)sh.x + 2, (int)sh.y + 2);
+    return !(rr.l > kLevelW || rr.r < 0 || rr.t > kLevelH || rr.b < 0);
+}
+
+// Quagmire 3's goal: Sammy standing (or rolling, rotor or not) with his wheel on a goal floor
+static bool onGoal(const Level& L, const Sammy& s) {
+    if (s.st == 1 || s.st == 7 || s.st == 10 || s.st == 11 || s.st == 30) return false;
+    float cx = (s.r.l + s.r.r) / 2.0f;
+    for (auto& f : L.floors) {
+        if (!f.goal) continue;
+        for (auto& g : f.segs) {
+            float x1 = std::min(g.x1, g.x2), x2 = std::max(g.x1, g.x2);
+            if (cx < x1 || cx > x2 || std::fabs(g.x2 - g.x1) < 1e-3f) continue;
+            float y = g.y1 + (cx - g.x1) / (g.x2 - g.x1) * (g.y2 - g.y1);
+            if (std::fabs(y - s.r.b) <= 1.5f) return true;
+        }
+    }
+    return false;
+}
+
+// a life is lost (CODE 2 $5288): one fewer left (none left: game over); he is back at the start with 10 rocks
+static void loseLife(const Level& L, Sammy& s) {
+    s.lives--; s.events |= EV_LIFE_LOST;
+    if (s.lives < 0) { s.lives = 0; s.dead = true; return; }
+    int gas = s.gas;
+    rotorOff(s); s.runfold = false; s.rsub = 0; s.rst = 0;
+    placeSammy(L, s, L.start);
+    s.ammo = kAmmoStart; s.aim = 2; s.health = kHealthMax; s.dieFlag = false; s.gas = gas;
+    s.held = false; s.jumpBuf = false; s.mult = 1; s.fracX = 0; s.boost = 0;
+}
 
 void stepSammy(const Level& L, Sammy& s, const Params& P, const Input& in) {
     s.events = 0;
@@ -275,177 +299,71 @@ void stepSammy(const Level& L, Sammy& s, const Params& P, const Input& in) {
     s.t++;
     s.sounds.clear();
     const bool tick = s.t % 2 == 0;                                     // Sammy's game runs 30 ticks a second
-    if (s.respawnT > 0) {                                               // lost a life: reappear at the start
-        if (tick) { enemyTick(s, false, P); enemiesDrawn(s); }          // enemies keep going while Sammy is away
-        if (--s.respawnT == 0) {
-            Sammy n = newSammy(L, L.start);
-            n.foes = s.foes; n.itemsLeft = s.itemsLeft; n.lives = s.lives; n.t = s.t; n.trail = s.trail; n.ammo = s.ammo;
-            n.score = s.score; n.boss = s.boss; n.rng = s.rng; n.drops = s.drops;
-            s = n;
-        }
-        return;
-    }
     const int healthBefore = s.health;
-    if (s.boost > 0) s.boost--;
-    s.ducking = in.down && s.mode == Sammy::GROUND && !s.rotor;
-    s.duckT = s.ducking ? s.duckT + 1 : 0;
-    const int prevDir = s.dir; const float prevSp = s.sp; const bool wasGround = s.mode == Sammy::GROUND;
-    const int want = s.ducking ? 0 : (in.right ? 1 : 0) - (in.left ? 1 : 0);
-
-    // rotor: X switches it on (needs gas) or off; it uses gas while on, more while climbing
-    if (in.rotorPressed) { if (s.rotor) rotorOff(s); else if (s.gas > 0) { s.rotor = true; s.rotorT = 0; s.events |= EV_ROTOR_ON; } }
-    if (s.rotor) {
-        s.rotorT++;
-        if (s.rotorT % 20 == 0) s.gas -= 2;
-        if (in.up && s.rotorT % 2 == 0) s.gas -= 1;
-        if (s.gas <= 0) { s.gas = 0; rotorOff(s); }
-    }
-    if (s.rotor && in.up && s.mode == Sammy::GROUND) { s.mode = Sammy::AIR; s.vx = 0; s.vy = 0; s.leftG = s.g; s.launchT = 99; s.hasTakeoff = false; }
-
-    if (s.mode == Sammy::GROUND) {
-        const Floor& F = L.floors[s.g];
-        const Seg* seg = &F.segs[s.s];
-        if (want && want != s.dir) {                                    // turning round: drop any extra speed first
-            if (s.sp > 0.5f) s.sp = std::max(0.0f, s.sp - 0.5f); else { s.dir = want; s.sp = 0; }
-        }
-        s.facing = s.dir;
-        float uy = seg->ty * s.dir;
-        groundSpeed(s, P, want == s.dir, uy);
-        if (uy < -0.9f && s.sp < 2.5f) launch(s, *seg, s.dir);          // too steep to climb slowly: falls off
-        else if (in.jumpPressed && !s.rotor) {                          // jump: keep speed, add the hop
-            launch(s, *seg, s.dir); s.vy -= kHop; s.jumped = true; s.events |= EV_JUMP;
-        } else {
-            float px = s.x, py = s.y, pAlong = s.along; int ps = s.s;
-            float rem = s.sp;
-            while (rem > 0 && s.mode == Sammy::GROUND) {
-                float left = s.dir > 0 ? seg->len - s.along : s.along;
-                if (rem < left) { s.along += rem * s.dir; rem = 0; break; }
-                rem -= left; s.along = s.dir > 0 ? seg->len : 0;
-                int ni = s.s + s.dir;
-                if (ni < 0 || ni >= (int)F.segs.size()) { setPos(s, *seg); launch(s, *seg, s.dir); break; }   // end of the floor
-                const Seg& nx = F.segs[ni];
-                float cross = seg->tx * nx.ty - seg->ty * nx.tx;
-                float turn = std::asin(std::max(-1.0f, std::min(1.0f, cross))) * s.dir;
-                if (turn > 0.45f) { setPos(s, *seg); launch(s, *seg, s.dir); break; }   // ledge or ramp lip: Sammy flies off
-                if (turn < -1.2f) { s.sp = 0; rem = 0; break; }                         // sharp inside corner: a wall
-                s.s = ni; seg = &nx; s.along = s.dir > 0 ? 0 : seg->len;
-            }
-            if (s.mode == Sammy::GROUND) {
-                setPos(s, *seg);
-                // rolling into another floor's wall from behind stops Sammy
-                for (size_t gi = 0; gi < L.floors.size(); gi++) {
-                    if ((int)gi == s.g) continue;
-                    for (auto& sg : L.floors[gi].segs) {
-                        Hit h; float nx = sg.ty, ny = -sg.tx;
-                        if ((s.x - px) * nx + (s.y - py) * ny > 0 && side(px, py - 2, sg) < -0.01f && segHit(px, py - 2, s.x, s.y - 2, sg, h)) {
-                            s.s = ps; s.along = pAlong; setPos(s, F.segs[ps]); s.sp = 0; goto stopped;
-                        }
-                    }
+    if (in.jumpPressed) s.qJump = true;                                // presses between ticks still count
+    if (in.firePressed) s.qFire = true;
+    if (in.rotorPressed) s.qRotor = true;
+    if (tick) {
+        // the order of one of Sammy's ticks (CODE 5 $6B96): keys and Sammy's state machine, the enemies, the rotor,
+        // rocks hit enemies, rocks hit Sammy and move, the aim
+        s.pickable.clear();
+        for (size_t i = 0; i < L.items.size(); i++) s.pickable.push_back(i < s.itemsLeft.size() && s.itemsLeft[i] ? levelItemBox(L.items[i]) : mkRect(0, 0, 0, 0));
+        for (auto& d : s.drops) s.pickable.push_back(d.on ? dropBox(d.type, d.x, d.y) : mkRect(0, 0, 0, 0));
+        sammyTick(L, s, P, in);                                         // Sammy moves 30 times a second (sammy.cpp)
+        if (s.throwNow) throwRock(s);                                   // the throw's last picture: the rock leaves his hand
+        if (s.pickNow && s.pickItem >= 0) {                             // bent down: the item is his
+            size_t k = (size_t)s.pickItem;
+            if (k < L.items.size()) {
+                if (k < s.itemsLeft.size() && s.itemsLeft[k]) {
+                    s.itemsLeft[k] = false; s.events |= EV_PICKUP;
+                    if (L.items[k].type == ITEM_BOOST) s.boost = (int)std::lround(P.boostSec * 60);
+                    else if (L.items[k].type == ITEM_FUEL) s.gas = std::min(kGasMax, s.gas + kFuelCan);
                 }
-                stopped:;
+            } else if (k - L.items.size() < s.drops.size()) {
+                auto& d = s.drops[k - L.items.size()];
+                if (d.on) { d.on = false; pickUp(s, d.type); s.events |= EV_PICKUP; }
             }
         }
-    } else {
-        s.launchT++;
-        if (in.jumpPressed && !s.jumped && !s.rotor && s.launchT <= P.coyote && s.leftG >= 0) { s.vy -= kHop; s.jumped = true; s.events |= EV_JUMP; }
-        if (s.rotor) {                                                  // flying: steer left/right at base speed, climb with up, sink slowly otherwise
-            s.vx = want * kBase; s.vy = in.up ? -kRotorRise : kRotorRise;
-            if (want) s.facing = want;
-        } else s.vy = std::min(kFallMax, s.vy + kGrav);
-        float px = s.x, py = s.y;
-        float nxp = s.x + s.vx, nyp = s.y + s.vy;
-        // floors are solid from behind and below: slide along them instead of passing through
-        for (auto& F : L.floors) for (auto& sg : F.segs) {
-            float nx = sg.ty, ny = -sg.tx; Hit h;
-            float vn = s.vx * nx + s.vy * ny;
-            bool feet = side(px, py, sg) < -0.01f && segHit(px, py, nxp, nyp, sg, h);
-            bool head = ny < -0.5f && side(px, py - kSammyHeight, sg) < -0.01f && segHit(px, py - kSammyHeight, nxp, nyp - kSammyHeight, sg, h);
-            if (vn > 0 && (feet || head)) {
-                s.vx -= vn * nx; s.vy -= vn * ny;
-                nxp = px + s.vx; nyp = py + s.vy;
-            }
+        if (s.lifeLost) loseLife(L, s);
+        if (s.dead) return;
+        { long before = s.score; enemyTick(s, true, P); scoreLives(s, before); }
+        sammyAfter(s, in);
+        { long before = s.score; enemiesDrawn(s); rocksHitEnemies(s); scoreLives(s, before); }
+        // rocks (CODE 3 $1EF2): one coming down (after 10 moves) on Sammy kills him; then each moves; off the screen it's gone
+        for (size_t i = 0; i < s.shots.size();) {
+            Shot& sh = s.shots[i];
+            QR rr = mkRect((int)sh.x - 2, (int)sh.y - 2, (int)sh.x + 2, (int)sh.y + 2), me = mkRect(s.r.l + 4, s.r.t, s.r.r - 4, s.r.b);
+            if (std::max(rr.l, me.l) < std::min(rr.r, me.r) && std::max(rr.t, me.t) < std::min(rr.b, me.b) && sh.age > 10 && s.st != 0x37 && s.st != 1) s.health = 0;
+            if (!moveRock(sh)) s.shots.erase(s.shots.begin() + i); else i++;
         }
-        s.x = nxp; s.y = nyp;
-        if (s.vx) s.facing = s.vx > 0 ? 1 : -1;
-        if (s.y < kSammyHeight) { s.y = kSammyHeight; if (s.vy < 0) s.vy = 0; }      // top of the screen
-        // landing: crossing a floor from its top side
-        bool found = false; Hit best{}; int bg = -1, bs = -1;
-        for (size_t gi = 0; gi < L.floors.size(); gi++) {
-            if ((int)gi == s.leftG && s.launchT < 6) continue;          // just left this floor: don't snap straight back onto it
-            const auto& segs = L.floors[gi].segs;
-            for (size_t si = 0; si < segs.size(); si++) {
-                const Seg& sg = segs[si];
-                float nx = sg.ty, ny = -sg.tx;
-                if (s.vx * nx + s.vy * ny >= 0) continue;
-                Hit h;
-                if (segHit(px, py, s.x, s.y, sg, h) && (!found || h.u < best.u)) { best = h; bg = (int)gi; bs = (int)si; found = true; }
-            }
-        }
-        if (found) {
-            const Seg& sg = L.floors[bg].segs[bs];
-            float vt = s.vx * sg.tx + s.vy * sg.ty;
-            s.mode = Sammy::GROUND; s.g = bg; s.s = bs; s.along = best.v * sg.len;
-            s.dir = vt >= 0 ? 1 : -1; if (std::fabs(vt) < 0.05f && s.facing) s.dir = s.facing;
-            s.sp = std::min(std::fabs(vt), kBase * P.maxMult);
-            if (s.hasTakeoff) { s.lastJump = std::fabs(best.x - s.takeoffX); s.hasTakeoff = false; }
-            setPos(s, sg);
-            s.events |= EV_LAND;
-        }
-        if (s.y > kLevelH + 40) { s.health = 0; s.events |= EV_FELL; rotorOff(s); }
     }
-
-    // rocks, as measured in Sammy: fire starts the throw; 10 frames later the rock leaves Sammy's hand.
-    // Aim band b gives dy = b - 9 and dx = 8 - |dy| (towards where Sammy faces). Rocks move every 2nd frame,
-    // and fall 1 px per move faster every 5 moves. Sammy carries 10 rocks; 5 can be in the air at once.
-    if (tick) { long before = s.score; enemyTick(s, true, P); scoreLives(s, before); }
-    if (tick) for (size_t i = 0; i < s.shots.size();) {
-        Shot& sh = s.shots[i];
-        float nx = sh.x + sh.dx, ny = sh.y + sh.dy + (float)((sh.age + 3) / 5); sh.age++;
-        bool gone = nx < -10 || nx > kLevelW + 10 || ny > kLevelH + 10 || ny < -400;     // rocks fly through floors, as in Sammy
-        if (gone) s.shots.erase(s.shots.begin() + i); else { sh.x = nx; sh.y = ny; i++; }
-    }
-    if (tick) { long before = s.score; enemiesDrawn(s); rocksHitEnemies(s); scoreLives(s, before); }
-    if (in.firePressed && s.throwT == 0 && s.ammo > 0 && (int)s.shots.size() < kMaxShots && !s.rotor) {
-        s.throwT = 1; s.throwAim = std::max(1, std::min(kAimBands, in.aim)); s.ammo--; s.events |= EV_FIRE;
-    } else if (s.throwT > 0) {
-        s.throwT++;
-        if (s.throwT == kThrowDelay) {
-            int dy = s.throwAim - kAimLevel, dx = (kRockSpeed - std::abs(dy)) * s.facing;
-            s.shots.push_back({s.x + s.facing * 19.5f, s.y - (s.ducking ? 14.0f : 27.0f), dx, dy, 0});
-        }
-        if (s.throwT >= kThrowDelay + 2) s.throwT = 0;
-    }
-    // drawing state: rolling distance, setting off, turning round, rotor spin
-    if (s.mode == Sammy::GROUND || s.rotor) s.rollDist += s.mode == Sammy::GROUND ? s.sp : std::fabs(s.vx);
-    if (s.dir != prevDir && wasGround) { s.animKind = 2; s.animT = 0; s.animFace = prevDir; }
-    else if (wasGround && prevSp < 0.01f && s.sp > 0.01f && s.animKind == 0) { s.animKind = 1; s.animT = 0; }
-    if (s.animKind) { s.animT++; if (s.animT >= (s.animKind == 1 ? 6 : 16)) s.animKind = 0; }
     s.rotorT2 = s.rotor ? s.rotorT2 + 1 : 0;
 
-    // items
-    for (size_t i = 0; i < L.items.size() && i < s.itemsLeft.size(); i++) {
-        const Item& it = L.items[i];
-        if (s.itemsLeft[i] && std::fabs(s.x - it.p.x) < 12 && std::fabs(s.y - kSammyHeight / 2 - it.p.y) < 20) {
-            s.itemsLeft[i] = false; s.events |= EV_PICKUP;
-            if (it.type == ITEM_BOOST) s.boost = (int)std::lround(P.boostSec * 60);
-            else if (it.type == ITEM_FUEL) s.gas = std::min(kGasMax, s.gas + kFuelCan);
-        }
-    }
-    // teleporter pads: roll onto one and come out of its partner, keeping speed and direction
+    // teleporter pads: roll onto one and come out of its partner, keeping going the same way
     if (s.padLock >= 0) {
         const Pad& lp = L.pads[s.padLock];
         if (std::fabs(s.x - lp.p.x) > 14 || std::fabs(s.y - lp.p.y) > 16) s.padLock = -1;
     }
-    if (s.mode == Sammy::GROUND && !s.rotor) {
+    if (tick && s.mode == Sammy::GROUND && !s.rotor) {
         for (size_t i = 0; i < L.pads.size(); i++) {
             if ((int)i == s.padLock) continue;
             const Pad& a = L.pads[i];
             if (std::fabs(s.x - a.p.x) < 8 && std::fabs(s.y - a.p.y) < 10) {
                 for (size_t j = 0; j < L.pads.size(); j++) if (j != i && L.pads[j].pair == a.pair) {
                     const Pad& b = L.pads[j];
-                    float carry = s.sp * s.dir;
-                    s.mode = Sammy::AIR; s.x = b.p.x; s.y = b.p.y - 1; s.vx = carry; s.vy = 0;
-                    s.launchT = 99; s.leftG = -1; s.hasTakeoff = false; s.padLock = (int)j;
+                    int w = s.r.r - s.r.l, h = s.r.b - s.r.t, cx = (int)std::lround(b.p.x);
+                    s.r.l = (short)(cx - w / 2); s.r.r = (short)(s.r.l + w); s.r.b = (short)std::lround(b.p.y); s.r.t = (short)(s.r.b - h);
+                    s.pr = s.r; s.onPlat = false; s.plat = -1;
+                    for (size_t f = 0; f < L.floors.size(); f++) {      // the floor the pad sits on
+                        for (auto& g : L.floors[f].segs) {
+                            float x1 = std::min(g.x1, g.x2), x2 = std::max(g.x1, g.x2);
+                            if (b.p.x < x1 || b.p.x > x2 || std::fabs(g.x2 - g.x1) < 1e-3f) continue;
+                            float y = g.y1 + (b.p.x - g.x1) / (g.x2 - g.x1) * (g.y2 - g.y1);
+                            if (std::fabs(y - b.p.y) < 12) { s.onPlat = true; s.plat = (int)f; s.r.b = (short)std::lround(y); s.r.t = (short)(s.r.b - h); }
+                        }
+                    }
+                    if (!s.onPlat && s.st != 10) { s.st = 10; s.sub = 1; }
+                    s.x = (s.r.l + s.r.r) / 2.0f; s.y = s.r.b; s.padLock = (int)j;
                     s.events |= EV_TELEPORT;
                     break;
                 }
@@ -453,19 +371,8 @@ void stepSammy(const Level& L, Sammy& s, const Params& P, const Input& in) {
             }
         }
     }
-    if (s.mode == Sammy::GROUND && L.floors[s.g].goal) { s.won = true; s.events |= EV_GOAL; }
-    // items dropped by enemies
-    for (auto& d : s.drops) if (d.on && std::fabs(s.x - d.x) < 12 && s.y > d.y - 20 && s.y < d.y + 30) { d.on = false; pickUp(s, d.type); s.events |= EV_PICKUP; }
-    // the enemies took health (each type does its own damage, as in Sammy); none left loses a life
-    if (!s.won) {
-        if (s.health < healthBefore) { s.hurtT = 8; s.events |= EV_HURT; } else if (s.hurtT > 0) s.hurtT--;
-        if (s.health <= 0) {
-            s.health = 0;
-            s.lives--; s.events |= EV_LIFE_LOST; rotorOff(s); s.shots.clear();
-            if (s.lives <= 0) { s.lives = 0; s.dead = true; }
-            else s.respawnT = kRespawnFrames;
-        }
-    }
+    if (onGoal(L, s)) { s.won = true; s.events |= EV_GOAL; }
+    if (!s.won) { if (s.health < healthBefore) { s.hurtT = 8; s.events |= EV_HURT; } else if (s.hurtT > 0) s.hurtT--; }
     s.trail.push_back({s.x, s.y});
     if (s.trail.size() > 900) s.trail.erase(s.trail.begin());
 }

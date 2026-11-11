@@ -266,9 +266,16 @@ struct App {
         else snprintf(b, sizeof b, "Stopped after %.2f s", playFrames / 60.0);
         lastResult = b;
     }
+    bool padJumpHeld = false, padRotorHeld = false, padFireHeld = false;
     void stepPlay() {
         Input in = held; in.jumpPressed = jumpQ; in.rotorPressed = rotorQ; in.firePressed = fireQ; jumpQ = rotorQ = fireQ = false;
         in.aim = aimNow();
+        {   // what is held down right now (Sammy polls his keys every tick)
+            const Uint8* ks = SDL_GetKeyboardState(nullptr);
+            in.jumpHeld = held.jumpHeld || ks[SDL_SCANCODE_SPACE] || padJumpHeld;
+            in.rotorHeld = held.rotorHeld || ks[SDL_SCANCODE_Q] || padRotorHeld;
+            in.fireHeld = (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_LMASK) != 0 || padFireHeld || trigHeld;
+        }
         if (sam.dead) { if (++deadT > 50) { Vec2 st = L.start; lastTrail = sam.trail; sam = newSammy(L, st); deadT = 0; playFrames = 0; } return; }
         if (sam.won) return;
         stepSammy(L, sam, P, in); playFrames++;
@@ -430,6 +437,8 @@ struct App {
             else if (k == SDLK_w || k == SDLK_UP) h = &held.up;
             else if (k == SDLK_s || k == SDLK_DOWN) h = &held.down;
             if (h) { *h = down; return; }
+            if (k == SDLK_SPACE) held.jumpHeld = down;                      // held keys: Sammy polls them every tick
+            if (k == SDLK_q) held.rotorHeld = down;
             if (!down || repeat) return;
             if (k == SDLK_SPACE) jumpQ = true;
             else if (k == SDLK_q) rotorQ = true;
@@ -481,9 +490,9 @@ struct App {
         case SDL_CONTROLLER_BUTTON_DPAD_LEFT: held.left = down; break;
         case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: held.right = down; break;
         case SDL_CONTROLLER_BUTTON_DPAD_UP: held.up = down; break;
-        case SDL_CONTROLLER_BUTTON_A: case SDL_CONTROLLER_BUTTON_B: if (down) jumpQ = true; break;
-        case SDL_CONTROLLER_BUTTON_X: case SDL_CONTROLLER_BUTTON_Y: if (down) rotorQ = true; break;
-        case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: if (down) fireQ = true; break;
+        case SDL_CONTROLLER_BUTTON_A: case SDL_CONTROLLER_BUTTON_B: if (down) jumpQ = true; padJumpHeld = down; break;
+        case SDL_CONTROLLER_BUTTON_X: case SDL_CONTROLLER_BUTTON_Y: if (down) rotorQ = true; padRotorHeld = down; break;
+        case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: if (down) fireQ = true; padFireHeld = down; break;
         case SDL_CONTROLLER_BUTTON_DPAD_DOWN: held.down = down; break;
         case SDL_CONTROLLER_BUTTON_START: if (down) stopPlay(); break;
         case SDL_CONTROLLER_BUTTON_BACK: if (down) { sam = newSammy(L); playFrames = 0; } break;
@@ -760,12 +769,24 @@ struct App {
         std::error_code ec; fs::create_directories(levelDir, ec);
         scanFiles();
         {   // sample levels: copied the first time, and new ones added when a new version brings them (never overwritten)
-            const int kSamplesVersion = 4;
+            const int kSamplesVersion = 5;
+            // sample files a new version redesigned: replaced only if still exactly as the old version shipped them
+            static const unsigned long long kOldSamples[] = {0x3b2ac16288e11818ULL, 0x590004c4fe076f65ULL};   // 001/002 The Drop (before 0.5)
+            auto fnv = [](const std::string& s) { unsigned long long h = 0xcbf29ce484222325ULL; for (unsigned char c : s) { h ^= c; h *= 0x100000001b3ULL; } return h; };
             fs::path vf = levelDir / ".samples";
             int have = 0; { std::ifstream in(vf); in >> have; }
             if (files.empty() || have < kSamplesVersion) {
-                for (auto& e : fs::directory_iterator(bundledLevels(), ec))
-                    if (e.path().extension() == ".q3l" && !fs::exists(levelDir / e.path().filename(), ec)) fs::copy_file(e.path(), levelDir / e.path().filename(), ec);
+                for (auto& e : fs::directory_iterator(bundledLevels(), ec)) {
+                    if (e.path().extension() != ".q3l") continue;
+                    fs::path to = levelDir / e.path().filename();
+                    if (fs::exists(to, ec)) {
+                        unsigned long long h = fnv(readFile(to.string()));
+                        bool old = false; for (auto o : kOldSamples) if (h == o) old = true;
+                        if (!old) continue;
+                        fs::remove(to, ec);
+                    }
+                    fs::copy_file(e.path(), to, ec);
+                }
                 std::ofstream(vf) << kSamplesVersion << "\n";
                 scanFiles();
             }
@@ -810,7 +831,9 @@ struct App {
             if (scripted) { runScript(); if (playing) stepPlay(); if (quit) break; continue; }   // one game step per script frame, no drawing
             Uint64 now = SDL_GetPerformanceCounter(); acc += (double)(now - last) / freq; last = now;
             if (acc > 0.25) acc = 0.25;
-            while (acc >= 1.0 / 60) { acc -= 1.0 / 60; if (playing) stepPlay(); }
+            // the game steps at the Mac's tick rate (60.15 a second); Sammy moves every 2nd tick, as in the original
+            const double kMacTick = 1.0 / 60.1475;
+            while (acc >= kMacTick) { acc -= kMacTick; if (playing) stepPlay(); }
             draw();
             SDL_Delay(1);                                                   // a little rest each frame (the screen refresh paces drawing)
         }

@@ -59,7 +59,8 @@ struct Level {
 
 struct Input {
     bool left = false, right = false, up = false, down = false, jumpPressed = false, rotorPressed = false;
-    bool firePressed = false; int aim = 9;   // aim band 1..17 as in Sammy: 9 = level, 1 = straight up, 17 = straight down
+    bool firePressed = false; int aim = 9;
+    bool jumpHeld = false, fireHeld = false, rotorHeld = false;   // held down now (Sammy polls the keys every tick)   // aim band 1..17 as in Sammy: 9 = level, 1 = straight up, 17 = straight down
 };
 constexpr int kAimBands = 17, kAimLevel = 9, kMaxShots = 5;   // Sammy: 5 rocks in the air at once
 constexpr int kRockSpeed = 8;            // Sammy: |dx| + |dy| = 8 px per move; rocks move every 2nd frame
@@ -85,13 +86,24 @@ struct Sammy {
     int padLock = -1;                      // pad just arrived on: ignored until Sammy rolls off it
     // health and lives, as in Sammy: 131 health, 3 lives; touching an enemy costs 1 health a frame
     int health = 131, lives = 3, respawnT = 0, hurtT = 0;
+    // Sammy's own movement (sammy.cpp): his box, picture and state machine, as in the original game
+    QR r, pr, fr;                          // box, box when last drawn, picture in the robot sheet
+    int st = 0, sub = 1, face = 1;         // state, sub-state, facing (1 = right)
+    bool held = false, jumpBuf = false, onPlat = false, launched = false;   // onPlat (-$1817) stays set once he has landed
+    bool dieFlag = false, lifeLost = false, pickNow = false, kJump = false, kJumpPrev = false, fireOK = true; int pickItem = -1;
+    std::vector<QR> pickable;              // items he could pick up (the level's, then dropped ones), set by the world each tick   // -$180F: he must die when next standing; a life was lost this tick; item being picked up
+    int jumpJt = 1, plat = -1, jt = 0, lastDy = 0, edgeT = 99, aim = 9, prevAimGroup = 0;
+    float mult = 1, fracX = 0;             // Quagmire 3's speed (a multiple of Sammy's 4 px a tick)
+    bool kLeft = false, kRight = false, kDown = false, qJump = false, qFire = false, qRotor = false;
+    bool runfold = false, throwNow = false; int rsub = 0, rst = 0;   // rotor unfolding / folding, blade picture
     std::vector<Foe> foes;
     std::vector<Plat> plats;               // the floors as Sammy's platforms (for the enemies)
     long score = 0; int boss = 0; uint32_t rng = 12345;
     struct Drop { int type; float x, y; bool on; };
     std::vector<Drop> drops;               // items dropped by enemies (Sammy's item types 1-13)
     std::vector<int> sounds;               // Sammy sound numbers asked for this frame
-    bool won = false, dead = false; int t = 0;   // dead = game over (no lives left)
+    bool won = false, dead = false; int t = 0;
+    int padT = 0;   // dead = game over (no lives left)
     std::vector<bool> itemsLeft;
     std::vector<Vec2> trail;
     int events = 0;                        // bit flags of things that happened this frame (for sounds later)
@@ -102,6 +114,13 @@ enum { EV_HURT = 1024, EV_LIFE_LOST = 2048, EV_STUN = 4096, EV_FIRE = 256, EV_SH
 Sammy newSammy(const Level& L, Vec2 at);
 inline Sammy newSammy(const Level& L) { return newSammy(L, L.start); }
 void stepSammy(const Level& L, Sammy& s, const Params& P, const Input& in);
+void sammyTick(const Level& L, Sammy& s, const Params& P, const Input& in);   // sammy.cpp: keys and the state machine
+void sammyAfter(Sammy& s, const Input& in);                                    // sammy.cpp: rotor and aim (after the enemies)
+void sammyNarrowing(const Sammy& s, int& dl, int& dr);
+QR dropBox(int type, float x, float y);
+Shot newRock(const Sammy& s);                                                  // a thrown rock, before its first step
+bool moveRock(Shot& sh);                                                       // one step; false once off the screen                                        // a dropped item's box (CODE 5 $2BD2)                         // how CODE 2 $5B80 narrows his box now
+void placeSammy(const Level& L, Sammy& s, Vec2 at);
 std::vector<Plat> levelPlats(const Level& L);         // the floors as Sammy's platforms
 bool loadParams(const std::string& text, Params& P);
 std::string saveParams(const Params& P);

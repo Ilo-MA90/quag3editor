@@ -53,10 +53,13 @@ a direction, a launcher deciding to fire), which no two runs share.
 | Nest flyers | little flyers come out of a nest | range, nest picture |
 | Electric beam | a beam between two posts switches on and off; deadly; it knocks down bats | beam length, posts |
 
-Health is 131 and Sammy has 3 lives; each enemy does its own damage as in Sammy (the red bird 2 every second frame,
-spikes and beams kill outright). At 0 health (or falling off) Sammy loses a life and reappears at the start 45 frames
-later; the enemies carry on. Points as in Sammy, shown on the status bar; extra lives at 10,000 and 20,000 points.
-Items that enemies drop do what they do in Sammy (health, rocks, a life, points, fuel...).
+Health is 131 and Sammy has 3 lives to spare, as in Sammy (the game ends when he loses one with none left); each
+enemy does its own damage as in Sammy (the red bird 2 every second frame, spikes and beams kill outright). At 0 health
+he dies as soon as he is standing: he falls apart, a life is lost, and he appears at the start again with 10 rocks
+(gas is kept). Falling off the bottom drains his health 7 a tick until he dies. The enemies carry on throughout.
+Points as in Sammy, shown on the status bar; extra lives at 10,000 and 20,000 points.
+Items, as in Sammy, are picked up with **Q**: stand still over one (it has to be right under his middle) and he
+bends down for it. Items that enemies drop do what they do in Sammy (health, rocks, a life, points, fuel...).
 
 Not in Quagmire 3 yet: Sammy's ladders and lifts (enemies that bounce off ladders or ride lifts in Sammy behave as if
 there were none), Sammy's other platform styles (wood, metal, neon, stone) and sounds.
@@ -70,29 +73,50 @@ The boost item has no Sammy picture, so it uses Sammy's potion bottle for now.
 | Space | jump |
 | S | duck |
 | W | up (climbs with the rotor; ladders and portals later) |
-| Q | rotor on/off (needs gas) |
+| Q | pick up the item he is standing over; otherwise rotor on/off (needs gas) |
 | Pointer height | aim, as in Sammy: 17 steps, level in the middle of the screen, higher aims up |
-| Click | throw a rock |
+| Click | throw a rock (while standing with his arm up) |
 | R / Esc | restart / back to editing |
 
-Rocks work exactly as in Sammy (measured in the original): Sammy carries 10 (the blue dots), each throw uses one,
-and up to 5 can be in the air. A rock leaves his hand 10 frames after the click and moves every second frame:
-across by 8 minus the aim steps, up or down by the aim steps, falling 1 pixel faster every 5 moves. So a level
-throw arcs down like a cannonball and a throw straight up slows and falls back. Rocks stop when they hit a floor.
+As in Sammy, standing still with rocks he raises his arm and it follows the pointer; any move key first lowers the
+arm (one tick), so tap-jumping from a standstill needs the key held a moment, just like the original.
+Rocks work exactly as in Sammy (checked against the original): Sammy carries 10 (the blue dots), each throw uses
+one, and up to 5 can be in the air. The rock starts by his hand (where depends on the aim) and moves every tick,
+across and up or down by Sammy's table for the aim, falling 1 pixel faster every 5 moves (rounded). So a level throw
+arcs down like a cannonball, and a throw straight up slows and falls back - and a rock coming back down on Sammy
+kills him, as in the original. Rocks fly through floors and vanish off the screen.
 
 A game controller also works: stick or D-pad to move, A/B jump, X/Y rotor, right stick aims, shoulder buttons fire.
 The Switch game will get its own controller layout later.
 
-## Movement (agreed in the Physics Lab)
+## Movement
 
-- On flat ground Sammy rolls at his base speed (2 px per frame) and hops about 48 px, as in Sammy.
-- Downhill builds speed up to 4x base; on flat ground extra speed fades over 3 s; uphill is up to 60% slower.
-- A jump keeps Sammy's speed, so faster means further. A jump pressed up to 3 frames after leaving a ramp lip still counts.
-- Boost item: top speed for 6 s. Fuel can: +450 gas (tank 655). **Q** turns the rotor on or off, **W** climbs with it.
-- Teleporter pads come in numbered pairs: roll onto one and you come out of the other, with the same speed and direction.
-- Floors are solid from below and behind, so Sammy bumps his head on them and stops against walls.
+Sammy's own code is translated from the original game, in the original's order each tick (mouse button, keys let go,
+keys held, the death check, Sammy's state machine, the enemies, the rotor, rocks, the aim): his box, his pictures and
+how each picture moves the box, 30 ticks a second (2 Mac ticks), and all his states that Quagmire 3 levels can reach
+(appearing, standing, setting off, rolling, stopping, turning, jumping, falling, landing, ducking, aiming, throwing,
+picking up, the rotor, the shrug, dying). The enemies use the Mac's own random numbers, as in the original.
 
-The numbers can be changed without rebuilding: edit `Documents/Quagmire 3/physics.txt` and press P again.
+It has been checked tick by tick against recordings of the original game: scripted runs and random-key runs on
+several levels (about 9,000 ticks), comparing Sammy's box, picture, state, facing, rotor, jumps, falls and health
+from falls, every rock, and every enemy. They match exactly. (Things Quagmire 3 levels don't have yet - lifts, poles,
+tracks, terminals, portals - aren't covered; they will be checked the same way when they are added.)
+
+Floors are platforms as in Sammy: he lands on them from above, passes up through them, and stops at an end and
+drops off it.
+
+Quagmire 3 adds, on top (none of these change anything on flat floors without the boost):
+- Sloping and curved floors: his wheel follows the surface. Downhill builds speed up to 4x his 4 px a tick; on flat
+  ground extra speed fades over 3 s; uphill is up to 60% slower. A rise steeper than he can climb stops him.
+- Fast enough, he flies off the end of a floor instead of stopping, at the floor's angle, and keeps his speed in the
+  air. A jump at speed goes further; landing on a downhill slope turns the fall into speed instead of damage.
+- Jump grace: a jump pressed up to 3 frames after going over an edge still counts (`jump_grace 0` turns it off,
+  which is exactly Sammy).
+- Boost item: top speed for 6 s. Fuel can: +450 gas (tank 655). **Q** starts the rotor (hold it a moment), **W**
+  climbs, **S** sinks, A/D fly across; it folds when the gas runs out.
+- Teleporter pads come in numbered pairs: roll onto one and you come out of the other.
+
+The Quagmire 3 numbers can be changed without rebuilding: edit `Documents/Quagmire 3/physics.txt` and press P again.
 
 ## Editor keys
 
@@ -128,9 +152,9 @@ file name. The first time the app runs it copies the sample levels there. The fo
 quagmire3-level 1
 name The Drop
 background 1
-start 52 60
-floor 30,70 96,70 118,200 ...
-floor goal 480,240 560,240
+start 52 90
+floor 30,100 90,100 100,100.9 ...
+floor goal 540,262 620,262
 item boost 140 318
 item fuel 200 398
 pad 1 170 410
@@ -150,12 +174,13 @@ The level area is Sammy's 640 x 480 screen.
 ## Self-test
 
 `quagmire3 --selftest <levels folder>` plays the sample levels with scripted buttons and checks:
-the flat hop distance, The Drop's 5-frame jump window and the hard version's 2-frame window (both as in the
-Physics Lab), the boost gap, speed on hills, the pad maze (including its trap pad), the rotor, rocks (three throws compared step by step with the original), the 10-rock limit, ducking, the red bird (walk, damage, stun), spikes, losing a life, and a long play-test of every enemy type.
+the rolling hop (56 px long, 19 px high, as recorded in the original), The Drop's 6-frame jump window and the hard
+version's 2-frame window, the boost gap, speed on hills, the pad maze (including its trap pad), the rotor, rocks (three throws compared step by step with the original), the 10-rock limit, ducking, the red bird (walk, damage, stun), spikes, losing a life, and a long play-test of every enemy type.
 
 ## Files
 
-- `src/world.*` levels, the level file format, Sammy's movement
+- `src/sammy.cpp` Sammy's movement, translated from the original, plus the Quagmire 3 additions
+- `src/world.*` levels, the level file format, items, pads, rocks
 - `src/app.cpp` the editor, play-test, files and controls
 - `src/gfx.*` drawing (lines, shapes, text); `src/font_atlas.inc` is Liberation Sans (SIL Open Font License)
 - `src/selftest.cpp` the self-test
