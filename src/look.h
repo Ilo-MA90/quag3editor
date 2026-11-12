@@ -15,10 +15,18 @@ struct Look {
     void begin();                               // draw into the 640 x 480 picture
     void end();                                 // back to the window
     void background(int n);
-    void floor(const Floor& f);
+    void floor(const Floor& f);                                   // the editor's plain band (any slope)
+    void floorTiles(const Floor& f, int tiles, const std::vector<std::pair<float, bool>>* traps = nullptr, Uint8 a = 255);   // Sammy's tiles
+    void wall(const Wall& w, int tiles, Uint8 a = 255);
+    void bar(const Bar& b, Uint8 a = 255);
+    void sign(const Sign& g, Uint8 a = 255);
+    void lockButtons(const Lock& k, const Sammy* s, Uint8 a = 255);
+    void arm(const Sammy& s);
+    void ladder(const Ladder& d);
+    void lift(const QR& at, bool wide, int tiles = 2, Uint8 alpha = 255);   // a lift's bar (Sammy's platform tile set)
     void startDome(const Level& L);
-    void goalDomes(const Level& L);
-    void pad(const Pad& p);
+    void exitDome(const Level& L);
+    void pad(const Level& L, const Pad& p);
     void item(const Item& it, Uint8 alpha = 255);
     void sammy(const Sammy& s, Uint8 alpha = 255);
     void sammyStanding(float x, float y, Uint8 alpha);

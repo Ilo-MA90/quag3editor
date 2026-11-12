@@ -49,6 +49,7 @@ struct Foe {
     bool yOn = false; QR yf, yr;                    // a second one (the turret's damage)
     bool beam = false; QR beamR;                    // the electric beam (type 4)
     bool gone = false;                              // removed for good
+    bool killed = false;                            // its "still there" flag cleared: it is not built again when the level reloads
     bool visible() const;                           // Sammy's drawing rules
 };
 
@@ -64,6 +65,11 @@ struct FoeWorld {
     // he has landed on a platform), samRotor -$180D (rotor out), samLeft -$1802 (his facing byte: true = facing right),
     // samTrack -$1813 (riding a track)
     int samFloor = -1; bool samGround = false, samRotor = false, samLeft = false, samTrack = false;
+    bool samLift = false, samLiftH = false; int samLiftFix = 0;   // -$1815 on a lift; that lift goes across; its height
+    const std::vector<QR>* lifts = nullptr;                      // the lifts' boxes
+    const std::vector<struct LiftRT>* liftsRT = nullptr;          // the lifts (with where each was last drawn, and its speed)
+    const std::vector<QR>* walls = nullptr;                       // the walls' boxes (x .. x+8, top .. bottom), the screen's sides last
+    const std::vector<QR>* wallsNo = nullptr;                     // every wall by its number (1 = first; gone ones too), as Sammy's table
     int nL = 0, nR = 0;            // how CODE 2 $5B80 narrows his box now (added to its left and right)
     const std::vector<Plat>* plats = nullptr;   // every floor surface
     std::vector<RockView>* rocks = nullptr;
@@ -71,12 +77,15 @@ struct FoeWorld {
     std::vector<int> sounds;       // Sammy sound numbers asked for this tick
     std::vector<int> drops;        // items dropped: type, x, y (three ints each)
     bool knock = false;            // a snake tripped Sammy
+    void (*knockFn)(void*, struct FoeWorld&) = nullptr; void* knockArg = nullptr;   // knocks him off his bar there and then (CODE 6 $10CC)
     int boss = 0;                  // Sammy's -$16A (only the demon uses it outside the last level)
     uint32_t rng = 12345;
     int random(int n);             // Sammy's Random(n): 1..n
 };
 
-Foe makeFoe(const Enemy& e, int slot, const std::vector<Plat>& plats);
+Foe makeFoe(const Enemy& e, int slot, const std::vector<Plat>& plats, const std::vector<Plat>* bars = nullptr, const std::vector<QR>* walls = nullptr);
+int enemyPlatArg(const Enemy& e, const std::vector<Plat>& plats, const std::vector<Plat>* bars, const std::vector<QR>* walls = nullptr);   // the platform number Sammy's builder is given (-1: none fits)
+bool enemyPlaceTable(int type, int w6, int& a, int& b, int& c);       // how the builder places a type (false: by a height)
 void stepFoe(Foe& f, FoeWorld& w);                       // one of Sammy's ticks (every 2nd frame)
 bool rockHitsFoe(Foe& f, const QR& rock, FoeWorld& w);   // Sammy's rock-against-enemy rules; true = rock used up
 QR placedBox(const Enemy& e);                            // the box an enemy is placed with

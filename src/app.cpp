@@ -1,8 +1,10 @@
 // Quagmire 3 - level editor and play-test, in one window.
-// Edit mode: draw floors, place Sammy's start, the goal, items and teleporter pads. P plays the level, Esc comes back.
+// Edit mode: draw floors, place Sammy's start, the exit teleporter, items and teleporter pairs. P plays the level, Esc comes back.
 #define SDL_MAIN_HANDLED
 #include "gfx.h"
 #include "look.h"
+#include "original.h"
+#include "sound.h"
 #include "world.h"
 #include <algorithm>
 #include <cmath>
@@ -43,12 +45,12 @@ static fs::path bundledLevels() {
 }
 
 // ---------------- the app ----------------
-enum Tool { T_SELECT, T_FLOOR, T_START, T_GOAL, T_BOOST, T_FUEL, T_PAD, T_ENEMY, T_ERASE, T_COUNT };
-static const char* kToolName[T_COUNT] = {"Select / move", "Floor", "Sammy's start", "Goal floor", "Boost item", "Fuel can", "Teleporter pads", "Enemies", "Erase"};
-static const char* kToolKey[T_COUNT] = {"V", "F", "S", "O", "B", "U", "T", "N", "E"};
-static const SDL_Keycode kToolSym[T_COUNT] = {SDLK_v, SDLK_f, SDLK_s, SDLK_o, SDLK_b, SDLK_u, SDLK_t, SDLK_n, SDLK_e};
+enum Tool { T_SELECT, T_FLOOR, T_START, T_GOAL, T_LADDER, T_LIFT, T_WALL, T_BAR, T_TRAP, T_SIGN, T_LOCK, T_BOOST, T_FUEL, T_PAD, T_ENEMY, T_ERASE, T_COUNT };
+static const char* kToolName[T_COUNT] = {"Select / move", "Floor", "Start", "Exit", "Ladder", "Lift", "Wall", "Bar", "Trapdoor", "Sign", "Code lock", "Boost item", "Fuel can", "Teleporters", "Enemies", "Erase"};
+static const char* kToolKey[T_COUNT] = {"V", "F", "S", "O", "D", "I", "W", "A", "J", "Q", "C", "B", "U", "T", "N", "E"};
+static const SDL_Keycode kToolSym[T_COUNT] = {SDLK_v, SDLK_f, SDLK_s, SDLK_o, SDLK_d, SDLK_i, SDLK_w, SDLK_a, SDLK_j, SDLK_q, SDLK_c, SDLK_b, SDLK_u, SDLK_t, SDLK_n, SDLK_e};
 
-struct Sel { enum K { NONE, START, FLOOR, POINT, ITEM, PAD, ENEMY } k = NONE; int i = -1, p = -1; };
+struct Sel { enum K { NONE, START, FLOOR, POINT, ITEM, PAD, ENEMY, EXIT, LADDER, LIFT, WALL, BAR, SIGN, LOCK } k = NONE; int i = -1, p = -1; };
 
 struct Button { SDL_FRect rc; int id; };
 
@@ -66,7 +68,7 @@ struct App {
     int padPending = -1;                                   // index of a placed pad waiting for its partner
     int enemyType = 3;                                     // enemy the Enemies tool places
     Uint32 lastClickT = 0; float lastClickX = -99, lastClickY = -99;
-    bool renaming = false; std::string nameEdit;
+    bool renaming = false; std::string nameEdit; int signEdit = -1;   // signEdit: the sign whose message is being typed
     // play
     bool playing = false; Sammy sam; Input held; bool jumpQ = false, rotorQ = false, fireQ = false; int deadT = 0, playFrames = 0;
     float padAim = kAimLevel; bool padAiming = false; float padStickY = 0; bool trigHeld = false;   // controller aim (right stick), stays where it is left
@@ -83,6 +85,13 @@ struct App {
     // ---------- coordinates ----------
     void layout() {
         int w, h; SDL_GetWindowSize(win, &w, &h); W = (float)w; H = (float)h;
+        if (playing) {                                          // playing: the game fills the window, like the original
+            panelX = W;
+            fs_ = std::max(0.3f, std::min(W / kLevelW, H / kLevelH));
+            float d = std::max(1.0f, g.dpi); if (fs_ * d >= 1) fs_ = std::floor(fs_ * d) / d;
+            fx = (W - kLevelW * fs_) / 2; fy = (H - kLevelH * fs_) / 2;
+            return;
+        }
         const float top = 52, m = 14, panelW = 286;
         panelX = W - panelW;
         float aw = panelX - 2 * m, ah = H - top - m - 24;
@@ -110,7 +119,7 @@ struct App {
     void setStatus(const std::string& s) { status = s; statusT = SDL_GetTicks(); }
     void loadParams() {
         P = Params();
-        if (fs::exists(paramsPath)) ::loadParams(readFile(paramsPath), P);
+        if (fs::exists(paramsPath)) { std::string t = readFile(paramsPath); ::loadParams(t, P); if (t.find("settings v2") == std::string::npos) writeFile(paramsPath, saveParams(P)); }
         else writeFile(paramsPath, saveParams(P));
     }
     bool openLevel(int i) {
@@ -138,7 +147,7 @@ struct App {
         int n = 0; for (auto& f : files) n = std::max(n, leadingNumber(f));
         Level fresh; fresh.name = "New Level";
         fresh.start = {60, 380}; Floor f; f.pts = {{20, 400}, {300, 400}}; fresh.floors.push_back(f);
-        Floor gf; gf.pts = {{460, 400}, {620, 400}}; gf.goal = true; fresh.floors.push_back(gf); fresh.build();
+        Floor gf; gf.pts = {{460, 400}, {620, 400}}; fresh.floors.push_back(gf); fresh.build(); fresh.exit = {580, 400};
         fs::path p = levelDir / fileNameFor(n + 1, fresh.name);
         writeFile(p, fresh.save()); scanFiles();
         for (size_t i = 0; i < files.size(); i++) if (files[i] == p) openLevel((int)i);
@@ -179,7 +188,21 @@ struct App {
         Sel best; float bd = 1e9f; float r = pick();
         auto consider = [&](Sel s, float d, float lim) { if (d < lim && d < bd) { bd = d; best = s; } };
         consider({Sel::START, 0, -1}, std::hypot(w.x - L.start.x, w.y - (L.start.y - 18)), r + 14);
+        if (L.hasExit()) consider({Sel::EXIT, 0, -1}, std::hypot(w.x - L.exit.x, w.y - (L.exit.y - 40)), r + 18);
         for (size_t i = 0; i < L.items.size(); i++) consider({Sel::ITEM, (int)i, -1}, std::hypot(w.x - L.items[i].p.x, w.y - L.items[i].p.y), r + 8);
+        for (size_t i = 0; i < L.ladders.size(); i++) {
+            const Ladder& d = L.ladders[i];
+            if (w.y >= d.yTop && w.y <= d.yBot) consider({Sel::LADDER, (int)i, -1}, std::fabs(w.x - (d.x + 9)), r + 9);
+        }
+        for (size_t i = 0; i < L.lifts.size(); i++) { QR b = liftBox(L.lifts[i]);
+            if (w.x >= b.l - 3 && w.x <= b.r + 3 && w.y >= b.t - 5 && w.y <= b.b + 5) consider({Sel::LIFT, (int)i, -1}, std::fabs(w.y - (b.t + 3)), r + 9); }
+        for (size_t i = 0; i < L.walls.size(); i++) { const Wall& d = L.walls[i];
+            if (w.y >= d.top - 3 && w.y <= d.bot + 3) consider({Sel::WALL, (int)i, -1}, std::fabs(w.x - (d.x + 4)), r + 5); }
+        for (size_t i = 0; i < L.bars.size(); i++) { const Bar& b = L.bars[i];
+            if (w.x >= b.l - 3 && w.x <= b.r + 3) consider({Sel::BAR, (int)i, -1}, std::fabs(w.y - (b.y + 1)), r + 4); }
+        for (size_t i = 0; i < L.signs.size(); i++) consider({Sel::SIGN, (int)i, -1}, std::hypot(w.x - (L.signs[i].x + 4), w.y - (L.signs[i].y - 40)), r + 8);
+        if (L.lock.on) { QR a = lockButton(L.lock, 0), b = lockButton(L.lock, (int)L.lock.colours.size() - 1);
+            if (w.x >= a.l - 3 && w.x <= b.r + 3 && w.y >= a.t - 3 && w.y <= a.b + 3) consider({Sel::LOCK, 0, -1}, 1, 999); }
         for (size_t i = 0; i < L.pads.size(); i++) consider({Sel::PAD, (int)i, -1}, std::hypot(w.x - L.pads[i].p.x, w.y - (L.pads[i].p.y - 3)), r + 8);
         for (size_t i = 0; i < L.enemies.size(); i++) { QR b = enemyBox(L.enemies[i]);
             if (w.x >= b.l - 3 && w.x <= b.r + 3 && w.y >= b.t - 3 && w.y <= b.b + 3) consider({Sel::ENEMY, (int)i, -1}, std::hypot(w.x - (b.l + b.r) / 2.0f, w.y - (b.t + b.b) / 2.0f) * 0.5f, 999); }
@@ -254,31 +277,44 @@ struct App {
         autosave(); loadParams(); L.build();
         Vec2 at = L.start;
         if (fromMouse && inField(mx, my)) at = toWorld(mx, my);
-        sam = newSammy(L, at); playing = true; deadT = 0; playFrames = 0; held = Input(); jumpQ = rotorQ = fireQ = false; padAiming = false;
+        sam = newSammy(L, at); playing = true; deadT = 0; playFrames = 0; held = Input(); jumpQ = rotorQ = fireQ = false; padAiming = false; signKey = 0; signClick = false; signPad = 255;
         if (crossCursor) SDL_SetCursor(crossCursor);
     }
     void stopPlay() {
         playing = false; lastTrail = sam.trail;
         if (arrowCursor) SDL_SetCursor(arrowCursor);
         char b[128];
-        if (sam.won) snprintf(b, sizeof b, "Reached the goal in %.2f s", playFrames / 60.0);
+        if (sam.won) snprintf(b, sizeof b, "Level complete in %.2f s", playFrames / 60.0);
         else if (sam.dead) snprintf(b, sizeof b, "Fell off after %.2f s", playFrames / 60.0);
         else snprintf(b, sizeof b, "Stopped after %.2f s", playFrames / 60.0);
         lastResult = b;
     }
-    bool padJumpHeld = false, padRotorHeld = false, padFireHeld = false;
+    bool padJumpHeld = false, padRotorHeld = false, padFireHeld = false; int wonT = 0;
+    SDL_Keycode signKey = 0; bool signClick = false; Uint8 signPad = 255;                   // the key / click that closed a sign's message, until let go
     void stepPlay() {
         Input in = held; in.jumpPressed = jumpQ; in.rotorPressed = rotorQ; in.firePressed = fireQ; jumpQ = rotorQ = fireQ = false;
         in.aim = aimNow();
         {   // what is held down right now (Sammy polls his keys every tick)
             const Uint8* ks = SDL_GetKeyboardState(nullptr);
-            in.jumpHeld = held.jumpHeld || ks[SDL_SCANCODE_SPACE] || padJumpHeld;
-            in.rotorHeld = held.rotorHeld || ks[SDL_SCANCODE_Q] || padRotorHeld;
-            in.fireHeld = (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_LMASK) != 0 || padFireHeld || trigHeld;
+            in.jumpHeld = held.jumpHeld || (ks[SDL_SCANCODE_SPACE] && signKey != SDLK_SPACE) || padJumpHeld;
+            in.rotorHeld = held.rotorHeld || (ks[SDL_SCANCODE_Q] && signKey != SDLK_q) || padRotorHeld;
+            in.fireHeld = ((SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_LMASK) != 0 && !signClick) || padFireHeld || trigHeld;
         }
         if (sam.dead) { if (++deadT > 50) { Vec2 st = L.start; lastTrail = sam.trail; sam = newSammy(L, st); deadT = 0; playFrames = 0; } return; }
-        if (sam.won) return;
+        if (sam.won) {                                          // through the exit teleporter: on to the next level file
+            if (++wonT < 40) return;
+            wonT = 0;
+            if (cur + 1 < (int)files.size()) {
+                Sammy carry = sam;
+                autosave(); openLevel(cur + 1); startPlay(false);
+                sam.score = carry.score; sam.shownScore = carry.score; sam.lives = carry.lives; sam.health = carry.health; sam.gas = carry.gas; sam.ammo = carry.ammo;
+                setStatus("Level " + std::to_string(cur + 1) + ": " + L.name);
+            } else { stopPlay(); setStatus("That was the last level - well done"); }
+            return;
+        }
+        if (sam.signNow >= 0) return;                                   // a sign's message is up: the game waits (as in Sammy)
         stepSammy(L, sam, P, in); playFrames++;
+        for (int id : sam.sounds) Sound::play(id);
     }
 
     // ---------- input ----------
@@ -296,6 +332,15 @@ struct App {
         else if (sel.k == Sel::POINT) { auto& f = L.floors[sel.i]; if (f.pts.size() > 2) f.pts.erase(f.pts.begin() + sel.p); else L.floors.erase(L.floors.begin() + sel.i); }
         else if (sel.k == Sel::ITEM) L.items.erase(L.items.begin() + sel.i);
         else if (sel.k == Sel::ENEMY) L.enemies.erase(L.enemies.begin() + sel.i);
+        else if (sel.k == Sel::EXIT) L.exit = {-1, -1};
+        else if (sel.k == Sel::LADDER) L.ladders.erase(L.ladders.begin() + sel.i);
+        else if (sel.k == Sel::LIFT) { L.lifts.erase(L.lifts.begin() + sel.i);
+            if (L.lock.liftT == sel.i) L.lock.liftT = -1; else if (L.lock.liftT > sel.i) L.lock.liftT--; }
+        else if (sel.k == Sel::WALL) { L.walls.erase(L.walls.begin() + sel.i);
+            if (L.lock.wallT == sel.i) L.lock.wallT = -1; else if (L.lock.wallT > sel.i) L.lock.wallT--; }
+        else if (sel.k == Sel::BAR) L.bars.erase(L.bars.begin() + sel.i);
+        else if (sel.k == Sel::SIGN) L.signs.erase(L.signs.begin() + sel.i);
+        else if (sel.k == Sel::LOCK) L.lock = Lock();
         else if (sel.k == Sel::PAD) { int pr = L.pads[sel.i].pair; L.pads.erase(std::remove_if(L.pads.begin(), L.pads.end(), [&](const Pad& p) { return p.pair == pr; }), L.pads.end()); }
         else { undo.pop_back(); return; }                                // the start can't be deleted
         sel = Sel(); changed();
@@ -306,16 +351,24 @@ struct App {
     }
     void moveSel(float dx, float dy) {
         if (sel.k == Sel::START) { L.start.x += dx; L.start.y += dy; }
+        if (sel.k == Sel::EXIT) { L.exit.x += dx; L.exit.y += dy; }
         else if (sel.k == Sel::FLOOR) for (auto& p : L.floors[sel.i].pts) { p.x += dx; p.y += dy; }
         else if (sel.k == Sel::POINT) { L.floors[sel.i].pts[sel.p].x += dx; L.floors[sel.i].pts[sel.p].y += dy; }
         else if (sel.k == Sel::ITEM) { L.items[sel.i].p.x += dx; L.items[sel.i].p.y += dy; }
         else if (sel.k == Sel::PAD) { L.pads[sel.i].p.x += dx; L.pads[sel.i].p.y += dy; }
+        else if (sel.k == Sel::LADDER) { L.ladders[sel.i].x += dx; }
+        else if (sel.k == Sel::LIFT) { Lift& d = L.lifts[sel.i]; d.x += dx; d.y += dy; float m = d.horiz ? dx : dy; d.lo += (int)std::lround(m); d.hi += (int)std::lround(m); }
         else if (sel.k == Sel::ENEMY) { L.enemies[sel.i].x += dx; L.enemies[sel.i].y += dy; }
+        else if (sel.k == Sel::WALL) { Wall& d = L.walls[sel.i]; d.x += dx; d.top += dy; d.bot += dy; }
+        else if (sel.k == Sel::BAR) { Bar& b = L.bars[sel.i]; b.l += dx; b.r += dx; b.y += dy; }
+        else if (sel.k == Sel::SIGN) { L.signs[sel.i].x += dx; L.signs[sel.i].y += dy; }
+        else if (sel.k == Sel::LOCK) { L.lock.x += dx; L.lock.y += dy; }
     }
 
     void mouseDown(int button, bool dbl) {
         // panel buttons
         for (auto& b : buttons) if (mx >= b.rc.x && my >= b.rc.y && mx < b.rc.x + b.rc.w && my < b.rc.y + b.rc.h) { pressButton(b.id); return; }
+        if (playing && sam.signNow >= 0) { sam.signNow = -1; signClick = true; return; }   // a click also goes on from a sign's message
         if (playing) { if (button == SDL_BUTTON_LEFT) { fireQ = true; padAiming = false; } return; }
         if (!inField(mx, my)) return;
         Vec2 w = mouseWorld(false), ws = mouseWorld(true);
@@ -339,10 +392,67 @@ struct App {
             pressing = true;
             break;
         case T_START: pushUndo(); { float y; L.start = floorBelow(w, 200, y) ? Vec2{w.x, y - 4} : w; } changed(); break;
-        case T_GOAL: {
-            Sel s = hitTest(w);
-            if (s.k == Sel::FLOOR || s.k == Sel::POINT) { pushUndo(); L.floors[s.i].goal = !L.floors[s.i].goal; changed(); setStatus(L.floors[s.i].goal ? "That floor is now a goal" : "That floor is no longer a goal"); }
-            else setStatus("Click a floor to make it the goal");
+        case T_GOAL: {                                                // the exit teleporter: its dome hangs over the floor clicked
+            float y; if (!floorBelow(w, 200, y)) { setStatus("Click just above a floor: the exit hangs over it"); break; }
+            pushUndo(); L.exit = {ws.x, y}; changed(); setStatus("Exit placed: in play, stand under it and press Q");
+            break;
+        }
+        case T_LADDER: {                                              // between the floor at (or just above) the click and the next one down
+            float top, bot;
+            if (!floorAbove(w, 400, top)) { setStatus("Click on a floor, or just under one: the ladder goes down from it"); break; }
+            if (!floorBelow({w.x, top + 20}, 470, bot)) { setStatus("There is no floor below that one for the ladder to reach"); break; }
+            pushUndo(); Ladder d; d.x = std::round(ws.x - 9); d.yTop = top; d.yBot = bot;
+            L.ladders.push_back(d); changed(); sel = {Sel::LADDER, (int)L.ladders.size() - 1, -1};
+            setStatus("Ladder placed: W climbs it (standing in front of it), S climbs down from the top");
+            break;
+        }
+        case T_LIFT: {                                                // a lift going across, 60 px each way of where it starts
+            if ((int)L.lifts.size() >= kMaxLifts) { setStatus("Sammy has room for 5 lifts in a level"); break; }
+            pushUndo(); Lift d; d.x = std::round(ws.x - 15); d.y = std::round(ws.y - 3);
+            d.lo = (int)std::max(0.0f, d.x - 60); d.hi = (int)std::min((float)kLevelW, d.x + 31 + 60);
+            L.lifts.push_back(d); changed(); sel = {Sel::LIFT, (int)L.lifts.size() - 1, -1};
+            setStatus("Lift placed: X makes it go up and down, W wide, 9 / 0 speed, - / = how far it goes");
+            break;
+        }
+        case T_WALL: {                                                // from the click down to the floor below (or 100 px)
+            if ((int)L.walls.size() >= kMaxWalls) { setStatus("Sammy has room for 8 walls in a level"); break; }
+            float y; pushUndo(); Wall d; d.x = std::round(ws.x - 4); d.top = std::round(ws.y);
+            d.bot = floorBelow({w.x, w.y + 10}, 470, y) ? std::round(y) : d.top + 100;
+            L.walls.push_back(d); changed(); sel = {Sel::WALL, (int)L.walls.size() - 1, -1};
+            setStatus("Wall placed: X makes it a thin rail (rocks pass it) or a pillar (they break); - / = its height");
+            break;
+        }
+        case T_BAR: {
+            if ((int)L.bars.size() >= kMaxBars) { setStatus("Sammy has room for 6 bars in a level"); break; }
+            pushUndo(); Bar b; b.l = std::round(ws.x - 50); b.r = b.l + 100; b.y = std::round(ws.y);
+            L.bars.push_back(b); changed(); sel = {Sel::BAR, (int)L.bars.size() - 1, -1};
+            setStatus("Bar placed: Sammy grabs it with his arm up (Q while jumping); - / = its length");
+            break;
+        }
+        case T_TRAP: {                                                // a trapdoor in the floor clicked (or take one away)
+            int fi = -1; float best = 1e9f;
+            for (size_t i = 0; i < L.floors.size(); i++) for (auto& s : L.floors[i].segs) { float d = distSeg(w, s); if (d < best) { best = d; fi = (int)i; } }
+            if (fi < 0 || best > 12) { setStatus("Click on a floor to put a trapdoor in it"); break; }
+            pushUndo(); auto& tr = L.floors[fi].traps; float x = std::round(ws.x - 9);
+            auto it = std::find_if(tr.begin(), tr.end(), [&](float v) { return w.x >= v - 6 && w.x <= v + 24; });
+            if (it != tr.end()) { tr.erase(it); setStatus("Trapdoor taken away"); }
+            else if (tr.size() >= 3) { undo.pop_back(); setStatus("Sammy has room for 3 trapdoors in a floor"); break; }
+            else { tr.push_back(x); setStatus("Trapdoor: it drops open when anything rolls onto it"); }
+            changed(); break;
+        }
+        case T_SIGN: {
+            if ((int)L.signs.size() >= kMaxSigns) { setStatus("Sammy has room for 5 signs in a level"); break; }
+            float y; if (!floorBelow(w, 120, y)) { setStatus("Click just above a floor: the sign hangs over it"); break; }
+            pushUndo(); Sign g; g.x = std::round(ws.x - 4); g.y = std::round(y); g.text = "Hello!";
+            L.signs.push_back(g); changed(); sel = {Sel::SIGN, (int)L.signs.size() - 1, -1}; startSignEdit();
+            break;
+        }
+        case T_LOCK: {
+            float y; if (!floorBelow(w, 120, y)) { setStatus("Click just above a floor: the lock's buttons go over it"); break; }
+            pushUndo(); bool had = L.lock.on; Lock k = L.lock; k.on = true; k.x = std::round(ws.x - 5); k.y = std::round(y);
+            if (!had) { k.colours = {1, 2, 3}; k.len = 3; k.kinds = 3; k.liftT = k.wallT = -1; }
+            L.lock = k; changed(); sel = {Sel::LOCK, 0, -1};
+            setStatus("Code lock: 9 / 0 buttons, - / = code length, X what it opens (a lift appears or a wall goes)");
             break;
         }
         case T_BOOST: case T_FUEL: {
@@ -387,14 +497,14 @@ struct App {
         }
     }
     void mouseUp() {
-        pressing = false;
+        pressing = false; signClick = false;
         if (dragging) {
             dragging = false;
             if (dragMoved) { undo.push_back(dragUndo); redo.clear(); changed(); }
         }
     }
 
-    enum { B_ENEMY0 = 300, B_TOOL0 = 100, B_PLAY = 1, B_SAVE, B_NEW, B_PREV, B_NEXT, B_RENAME, B_UNDO, B_REDO, B_SNAP, B_SMOOTH, B_HELP, B_FOLDER, B_BG };
+    enum { B_ENEMY0 = 300, B_TOOL0 = 100, B_PLAY = 1, B_SAVE, B_NEW, B_PREV, B_NEXT, B_RENAME, B_UNDO, B_REDO, B_SNAP, B_SMOOTH, B_HELP, B_FOLDER, B_BG, B_TILES };
     void pressButton(int id) {
         if (id >= B_TOOL0 && id < B_TOOL0 + T_COUNT) { selectTool((Tool)(id - B_TOOL0)); return; }
         if (id >= B_ENEMY0 && id < B_ENEMY0 + kEnemyTypeCount) { enemyType = kEnemyTypes[id - B_ENEMY0].type; if (tool != T_ENEMY) selectTool(T_ENEMY); return; }
@@ -412,6 +522,7 @@ struct App {
         case B_HELP: help = !help; break;
         case B_FOLDER: setStatus("Levels are in " + levelDir.string()); break;
         case B_BG: nextBackground(); break;
+        case B_TILES: pushUndo(); L.tiles = L.tiles % 5 + 1; changed(); break;
         }
     }
     void nextBackground() { pushUndo(); L.background = L.background % 10 + 1; dirty = true; setStatus("Background " + std::to_string(L.background) + " (Sammy uses 1 for levels 1-5, 2 for 6-10, then one per ten levels)"); }
@@ -419,17 +530,31 @@ struct App {
         if (sel.k != Sel::FLOOR && sel.k != Sel::POINT) { setStatus("Select a floor first, then press M to smooth it"); return; }
         pushUndo(); smooth(L.floors[sel.i].pts); sel = {Sel::FLOOR, sel.i, -1}; changed(); setStatus("Floor smoothed");
     }
-    void startRename() { if (playing) return; renaming = true; nameEdit = L.name; SDL_StartTextInput(); }
+    void startRename() { if (playing) return; renaming = true; signEdit = -1; nameEdit = L.name; SDL_StartTextInput(); }
+    void startSignEdit() { if (playing || sel.k != Sel::SIGN) return; renaming = true; signEdit = sel.i; nameEdit = L.signs[sel.i].text; SDL_StartTextInput(); }
 
     void key(SDL_Keycode k, Uint16 mod, bool down, bool repeat) {
         bool cmd = (mod & (KMOD_GUI | KMOD_CTRL)) != 0, shift = (mod & KMOD_SHIFT) != 0;
         if (renaming) {
             if (!down) return;
-            if (k == SDLK_RETURN || k == SDLK_KP_ENTER) { renaming = false; SDL_StopTextInput(); renameLevel(nameEdit); }
-            else if (k == SDLK_ESCAPE) { renaming = false; SDL_StopTextInput(); }
+            if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+                renaming = false; SDL_StopTextInput();
+                if (signEdit >= 0) { if (signEdit < (int)L.signs.size()) { pushUndo(); L.signs[signEdit].text = nameEdit; changed(); } signEdit = -1; }
+                else renameLevel(nameEdit);
+            }
+            else if (k == SDLK_ESCAPE) { renaming = false; signEdit = -1; SDL_StopTextInput(); }
             else if (k == SDLK_BACKSPACE && !nameEdit.empty()) nameEdit.pop_back();
             return;
         }
+        if (down && !repeat && ((cmd && k == SDLK_f) || k == SDLK_F11)) {      // full screen on/off
+            bool fsNow = (SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN_DESKTOP) != 0;
+            SDL_SetWindowFullscreen(win, fsNow ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP); return;
+        }
+        if (playing && sam.signNow >= 0) {                                  // a sign's message is up: any key goes on
+            if (down && !repeat) { sam.signNow = -1; signKey = k; }        // (that press is the message's: the game doesn't see
+            return;                                                         //  that key until it is let go, as in Sammy)
+        }
+        if (signKey && k == signKey) { if (!down) signKey = 0; return; }
         if (playing) {
             bool* h = nullptr;
             if (k == SDLK_a || k == SDLK_LEFT) h = &held.left;              // Sammy's own default keys: A D S W, Space, Q
@@ -465,16 +590,46 @@ struct App {
         case SDLK_g: snap = !snap; setStatus(snap ? "Snap to grid on (10 px)" : "Snap to grid off"); break;
         case SDLK_l: showTrail = !showTrail; break;
         case SDLK_k: nextBackground(); break;
-        case SDLK_x: if (sel.k == Sel::ENEMY) { pushUndo(); L.enemies[sel.i].face = L.enemies[sel.i].face ? 0 : 1; changed(); } break;
+        case SDLK_x: if (sel.k == Sel::ENEMY) { pushUndo(); L.enemies[sel.i].face = L.enemies[sel.i].face ? 0 : 1; changed(); }
+            else if (sel.k == Sel::LIFT) {                                 // across <-> up and down (the travel goes with it)
+                pushUndo(); Lift& d = L.lifts[sel.i]; QR b = liftBox(d); int before = d.horiz ? b.l - d.lo : b.t - d.lo, after = d.horiz ? d.hi - b.r : d.hi - b.b;
+                d.horiz = !d.horiz; b = liftBox(d);
+                if (d.horiz) { d.lo = b.l - before; d.hi = b.r + after; } else { d.lo = b.t - before; d.hi = b.b + after; }
+                changed(); }
+            else if (sel.k == Sel::WALL) { pushUndo(); L.walls[sel.i].style = L.walls[sel.i].style ? 0 : 1; changed(); setStatus(L.walls[sel.i].style ? "Pillar: rocks break on it" : "Rail: rocks pass through it"); }
+            else if (sel.k == Sel::FLOOR || sel.k == Sel::POINT) { pushUndo(); auto& f = L.floors[sel.i]; f.style = f.style ? 0 : 1; changed(); setStatus(f.style ? "Floor: rocks pass through it" : "Solid floor: rocks break on it"); }
+            else if (sel.k == Sel::LOCK) {                                 // what the lock opens: nothing, a lift (appears), a wall (goes)
+                pushUndo(); Lock& kk = L.lock; int n = 1 + (int)L.lifts.size() + (int)L.walls.size();
+                int cur = kk.liftT >= 0 ? 1 + kk.liftT : kk.wallT >= 0 ? 1 + (int)L.lifts.size() + kk.wallT : 0; cur = (cur + 1) % n;
+                kk.liftT = kk.wallT = -1; if (cur >= 1 && cur <= (int)L.lifts.size()) kk.liftT = cur - 1; else if (cur > (int)L.lifts.size()) kk.wallT = cur - 1 - (int)L.lifts.size();
+                changed(); }
+            break;
+        case SDLK_z: if (sel.k == Sel::LIFT) { pushUndo(); Lift& d = L.lifts[sel.i]; d.wide = !d.wide; if (d.horiz) d.hi += d.wide ? 31 : -31; changed(); } break;
+        case SDLK_y: pushUndo(); L.tiles = L.tiles % 5 + 1; changed(); setStatus("Platform style " + std::to_string(L.tiles) + " of 5 (Sammy's five tile sets)"); break;
         case SDLK_9: case SDLK_0:
             if (sel.k == Sel::ENEMY) { pushUndo(); auto& e = L.enemies[sel.i]; e.w6 += (k == SDLK_9 ? -1 : 1) * ((e.type == 4 || e.type == 8) ? 5 : 1); if (e.type == 4) e.w6 = std::max(30, e.w6); changed(); }
+            else if (sel.k == Sel::LIFT) {                                  // speed 1-4 px a tick; 0 turns it round
+                pushUndo(); Lift& d = L.lifts[sel.i]; int s = std::abs(d.speed), dir = d.speed < 0 ? -1 : 1;
+                if (k == SDLK_0) s = std::min(4, s + 1); else if (s > 1) s--; else dir = -dir;
+                d.speed = s * dir; changed(); }
+            else if (sel.k == Sel::SIGN) { pushUndo(); auto& gg = L.signs[sel.i]; gg.type = (gg.type + (k == SDLK_0 ? 0 : 1)) % 3 + 1; changed(); }
+            else if (sel.k == Sel::LOCK) {                                  // 2-5 buttons
+                pushUndo(); auto& c = L.lock.colours; if (k == SDLK_0 && c.size() < 5) c.push_back((int)c.size() + 1); else if (k == SDLK_9 && c.size() > 2) c.pop_back();
+                L.lock.kinds = (int)c.size(); changed(); }
             break;
         case SDLK_MINUS: case SDLK_EQUALS:
             if (sel.k == Sel::ENEMY) { pushUndo(); auto& e = L.enemies[sel.i]; e.wA += k == SDLK_MINUS ? -1 : 1; if (e.type == 3) e.wA = std::max(2, e.wA); changed(); }
+            else if (sel.k == Sel::LIFT) {                                  // how far it travels: 10 px more or less at each end
+                pushUndo(); Lift& d = L.lifts[sel.i]; QR b = liftBox(d); int st = k == SDLK_MINUS ? -10 : 10;
+                int a0 = d.horiz ? b.l : b.t, a1 = d.horiz ? b.r : b.b, top = d.horiz ? kLevelW : kLevelH;
+                d.lo = std::max(-50, std::min(a0, d.lo - st)); d.hi = std::min(top + 50, std::max(a1, d.hi + st)); changed(); }
+            else if (sel.k == Sel::WALL) { pushUndo(); auto& d = L.walls[sel.i]; d.bot = std::max(d.top + 20, d.bot + (k == SDLK_MINUS ? -10 : 10)); changed(); }
+            else if (sel.k == Sel::BAR) { pushUndo(); auto& b = L.bars[sel.i]; b.r = std::max(b.l + 20, b.r + (k == SDLK_MINUS ? -10 : 10)); changed(); }
+            else if (sel.k == Sel::LOCK) { pushUndo(); L.lock.len = std::max(1, std::min(8, L.lock.len + (k == SDLK_MINUS ? -1 : 1))); changed(); }
             else if (tool == T_ENEMY) { int i = 0; while (i < kEnemyTypeCount && kEnemyTypes[i].type != enemyType) i++; i = (i + (k == SDLK_MINUS ? kEnemyTypeCount - 1 : 1)) % kEnemyTypeCount; enemyType = kEnemyTypes[i].type; }
             break;
         case SDLK_h: case SDLK_SLASH: help = !help; break;
-        case SDLK_r: startRename(); break;
+        case SDLK_r: if (sel.k == Sel::SIGN) startSignEdit(); else startRename(); break;
         case SDLK_LEFTBRACKET: autosave(); openLevel(cur - 1); break;
         case SDLK_RIGHTBRACKET: autosave(); openLevel(cur + 1); break;
         case SDLK_LEFT: nudge(shift ? -10.0f : -1.0f, 0); break;
@@ -486,6 +641,8 @@ struct App {
     }
     void padButton(Uint8 b, bool down) {                                    // game controller
         if (!playing) { if (down && b == SDL_CONTROLLER_BUTTON_START) startPlay(false); return; }
+        if (sam.signNow >= 0) { if (down) { sam.signNow = -1; signPad = b; } return; }   // a sign's message: a button goes on
+        if (b == signPad) { if (!down) signPad = 255; return; }                       // (and isn't the game's until let go)
         switch (b) {
         case SDL_CONTROLLER_BUTTON_DPAD_LEFT: held.left = down; break;
         case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: held.right = down; break;
@@ -506,11 +663,25 @@ struct App {
         SDL_FRect fr{fx, fy, kLevelW * fs_, kLevelH * fs_};
         look.begin();
         look.background(L.background);
-        for (auto& f : L.floors) look.floor(f);
-        look.goalDomes(L); look.startDome(L);
-        for (auto& p : L.pads) look.pad(p);
+        for (auto& d : L.ladders) look.ladder(d);                 // (the floors go over the ladders' ends)
+        for (size_t i = 0; i < L.walls.size(); i++) {                 // walls (one a lock opens is gone once it opens)
+            if (playing && (i >= sam.walls.size() || !sam.walls[i].on)) continue;
+            look.wall(L.walls[i], L.tiles);
+        }
+        for (size_t i = 0; i < L.floors.size(); i++) {
+            std::vector<std::pair<float, bool>> tr;
+            for (size_t k = 0; k < L.floors[i].traps.size(); k++) tr.push_back({L.floors[i].traps[k], playing && i < sam.trapOpen.size() && k < sam.trapOpen[i].size() && sam.trapOpen[i][k]});
+            look.floorTiles(L.floors[i], L.tiles, &tr);
+        }
+        for (auto& b : L.bars) look.bar(b);
+        for (auto& sg : L.signs) look.sign(sg);
+        look.lockButtons(L.lock, playing ? &sam : nullptr);
+        if (playing) { for (auto& d : sam.lifts) if (d.on) look.lift(d.r, d.wide, L.tiles); }
+        else for (size_t i = 0; i < L.lifts.size(); i++) look.lift(liftBox(L.lifts[i]), L.lifts[i].wide, L.tiles, (Uint8)((int)i == L.lock.liftT && L.lock.on ? 110 : 255));
+        look.startDome(L); look.exitDome(L);
+        for (auto& p : L.pads) look.pad(L, p);
         for (size_t i = 0; i < L.items.size(); i++) if (!playing || (i < sam.itemsLeft.size() && sam.itemsLeft[i])) look.item(L.items[i]);
-        if (playing) { for (auto& f : sam.foes) look.foeBack(f); look.drops(sam); for (auto& f : sam.foes) look.foe(f); look.sammy(sam); look.rocks(sam); }
+        if (playing) { for (auto& f : sam.foes) look.foeBack(f); look.drops(sam); for (auto& f : sam.foes) look.foe(f); look.sammy(sam); look.arm(sam); look.rocks(sam); }
         else { std::vector<Plat> pl = levelPlats(L); for (auto& e : L.enemies) look.enemy(e, pl); look.sammyStanding(L.start.x, Look::floorTop(L, L.start.x, L.start.y, 400), 255); }
         look.hud(playing ? &sam : nullptr);
         { char b[16]; snprintf(b, sizeof b, "%ld", playing ? sam.score : 0L);          // Sammy: the score at (554, 428), size 18, yellow
@@ -539,6 +710,15 @@ struct App {
                 for (size_t i = 0; i + 1 < f.pts.size(); i++) g.line(sx(f.pts[i].x), sy(f.pts[i].y) + 2 * fs_, sx(f.pts[i + 1].x), sy(f.pts[i + 1].y) + 2 * fs_, 9 * fs_, c); }
             if (hov.k == Sel::ITEM || hov.k == Sel::PAD || hov.k == Sel::START) { Vec2 p = hov.k == Sel::ITEM ? L.items[hov.i].p : hov.k == Sel::PAD ? Vec2{L.pads[hov.i].p.x, L.pads[hov.i].p.y - 6} : Vec2{L.start.x, L.start.y - 18}; g.ring(sx(p.x), sy(p.y), 16 * fs_, 2, tool == T_ERASE ? C_RED : C_YELLOW); }
             if (sel.k == Sel::ITEM) g.ring(sx(L.items[sel.i].p.x), sy(L.items[sel.i].p.y), 12 * fs_, 2, C_SEL);
+            auto box = [&](float l, float tt, float r2, float b2, bool on, bool ho) { if (on || ho) g.frame(sx(l) - 3, sy(tt) - 3, (r2 - l) * fs_ + 6, (b2 - tt) * fs_ + 6, on ? C_SEL : (tool == T_ERASE ? C_RED : C_YELLOW), 2); };
+            for (int i = 0; i < (int)L.walls.size(); i++) { auto& d = L.walls[i]; box(d.x, d.top, d.x + 8, d.bot, sel.k == Sel::WALL && sel.i == i, hov.k == Sel::WALL && hov.i == i); }
+            for (int i = 0; i < (int)L.bars.size(); i++) { auto& b = L.bars[i]; box(b.l, b.y, b.r, b.y + 3, sel.k == Sel::BAR && sel.i == i, hov.k == Sel::BAR && hov.i == i); }
+            for (int i = 0; i < (int)L.signs.size(); i++) { auto& sg = L.signs[i]; box(sg.x, sg.y - 44, sg.x + 8, sg.y - 35, sel.k == Sel::SIGN && sel.i == i, hov.k == Sel::SIGN && hov.i == i); }
+            if (L.lock.on) { QR a = lockButton(L.lock, 0), b2 = lockButton(L.lock, (int)L.lock.colours.size() - 1); box(a.l, a.t, b2.r, b2.b, sel.k == Sel::LOCK, hov.k == Sel::LOCK);
+                if (sel.k == Sel::LOCK) { Col c = C_CYAN; c.a = 200; float lx = (a.l + b2.r) / 2.0f, ly = a.b;
+                    if (L.lock.liftT >= 0 && L.lock.liftT < (int)L.lifts.size()) { QR q = liftBox(L.lifts[L.lock.liftT]); g.dashed(sx(lx), sy(ly), sx((q.l + q.r) / 2.0f), sy(q.t), 1.5f, c, 5, 4); }
+                    if (L.lock.wallT >= 0 && L.lock.wallT < (int)L.walls.size()) { auto& d = L.walls[L.lock.wallT]; g.dashed(sx(lx), sy(ly), sx(d.x + 4), sy(d.top), 1.5f, c, 5, 4); } } }
+            for (auto& f : L.floors) for (float tx : f.traps) { float y; if (floorYAt(f, tx + 9, y)) g.frame(sx(tx), sy(y) - 2, 18 * fs_, 4 + 8 * fs_, rgb(0xffb000, 160), 1.5f); }
             for (size_t i = 0; i < L.enemies.size(); i++) {                // red birds: show the walk
                 const Enemy& e = L.enemies[i]; if (e.type != 3) continue;
                 float dir = enemyFacesRight(e) ? 1.0f : -1.0f, len = (e.wA - 1) * 8.0f + 1, cx = e.x + 15.5f, y = e.y + 30;
@@ -551,6 +731,18 @@ struct App {
             if (hov.k == Sel::ENEMY) { QR b = enemyBox(L.enemies[hov.i]); g.frame(sx(b.l) - 3, sy(b.t) - 3, (b.r - b.l) * fs_ + 6, std::max(4, b.b - b.t) * fs_ + 6, tool == T_ERASE ? C_RED : C_YELLOW, 2); }
             if (sel.k == Sel::PAD) for (auto& p : L.pads) if (p.pair == L.pads[sel.i].pair) g.frame(sx(p.p.x - 23), sy(p.p.y - 14), 46 * fs_, 16 * fs_, C_SEL, 2);
             if (sel.k == Sel::START) g.ring(sx(L.start.x), sy(L.start.y - 18), 20 * fs_, 2, C_SEL);
+            for (int i = 0; i < (int)L.ladders.size(); i++) if ((sel.k == Sel::LADDER && sel.i == i) || (hov.k == Sel::LADDER && hov.i == i)) {
+                const Ladder& d = L.ladders[i];
+                g.frame(sx(d.x) - 3, sy(d.yTop) - 3, 24 * fs_, (d.yBot - d.yTop) * fs_ + 6, sel.k == Sel::LADDER && sel.i == i ? C_SEL : (tool == T_ERASE ? C_RED : C_YELLOW), 2);
+            }
+            for (int i = 0; i < (int)L.lifts.size(); i++) {                 // lifts: where they go to and fro
+                const Lift& d = L.lifts[i]; QR b = liftBox(d); bool on = sel.k == Sel::LIFT && sel.i == i, ho = hov.k == Sel::LIFT && hov.i == i;
+                Col c = C_CYAN; c.a = on ? 230 : 120;
+                if (d.horiz) { float y = b.t + 3; g.dashed(sx(d.lo), sy(y), sx(d.hi), sy(y), 1.5f, c, 5, 4); g.rect(sx(d.lo) - 1, sy(y) - 5, 2, 10, c); g.rect(sx(d.hi) - 1, sy(y) - 5, 2, 10, c); }
+                else { float x = (b.l + b.r) / 2.0f; g.dashed(sx(x), sy(d.lo), sx(x), sy(d.hi), 1.5f, c, 5, 4); g.rect(sx(x) - 5, sy(d.lo) - 1, 10, 2, c); g.rect(sx(x) - 5, sy(d.hi) - 1, 10, 2, c); }
+                if (on || ho) g.frame(sx(b.l) - 3, sy(b.t) - 3, (b.r - b.l) * fs_ + 6, 6 * fs_ + 6, on ? C_SEL : (tool == T_ERASE ? C_RED : C_YELLOW), 2);
+            }
+            if (L.hasExit() && (sel.k == Sel::EXIT || hov.k == Sel::EXIT)) { QR b = teleporterBox(L, L.exit); g.frame(sx(b.l) - 3, sy(b.t) - 3, 33 * fs_, 24 * fs_, sel.k == Sel::EXIT ? C_SEL : (tool == T_ERASE ? C_RED : C_YELLOW), 2); }
             { float ft = Look::floorTop(L, L.start.x, L.start.y, 400); if (std::fabs(ft - L.start.y) > 8) g.dashed(sx(L.start.x), sy(L.start.y), sx(L.start.x), sy(ft - 44), 1.5f, rgb(0xffffff, 120)); }
             // the floor being drawn
             if (drafting && !draft.empty()) {
@@ -595,7 +787,7 @@ struct App {
         y += 52;
         if (playing) {
             g.text("Controls", x, y, 13, C_MUTED, true); y += 22;
-            const char* rows[][2] = {{"A / D", "roll left / right"}, {"Space", "jump"}, {"S", "duck"}, {"W", "up (climb with the rotor)"}, {"Q", "rotor on/off (needs gas)"},
+            const char* rows[][2] = {{"A / D", "roll left / right"}, {"Space", "jump"}, {"S", "duck"}, {"W", "up (climb with the rotor)"}, {"Q", "use, read, press, arm up, rotor"},
                                      {"Mouse height", "aim (like Sammy)"}, {"Click", "throw a rock"}, {"R", "restart"}, {"Esc", "back to editing"}};
             for (auto& r : rows) { g.text(r[0], x, y, 14, C_TEXT, true); g.text(r[1], x + 108, y, 14, C_MUTED); y += 22; }
             y += 10;
@@ -607,14 +799,15 @@ struct App {
               snprintf(b, sizeof b, "Score %ld", sam.score); g.text(b, x, y, 14, C_TEXT); y += 22;
               int ab = aimNow(); snprintf(b, sizeof b, "Aim %s%d   Time %.2f s", ab < kAimLevel ? "up " : ab > kAimLevel ? "down " : "level ", std::abs(kAimLevel - ab), playFrames / 60.0); g.text(b, x, y, 14, C_TEXT); y += 22; }
             if (sam.lastJump >= 0) { char b[64]; snprintf(b, sizeof b, "Last jump: %.0f px", sam.lastJump); g.text(b, x, y, 14, C_TEXT); y += 22; }
-            g.text("Sammy's normal hop: 48 px", x, y, 13, C_MUTED); y += 22;
+
             return;
         }
         g.text("TOOLS", x, y, 11, C_MUTED, true); y += 18;
-        Col sw[T_COUNT] = {{0, 0, 0, 0}, C_FLOOR, C_YELLOW, C_GOAL, C_CYAN, C_ORANGE, C_PAD, C_RED};
-        for (int t = 0; t < T_COUNT; t++) { button(x, y, w, 30, B_TOOL0 + t, kToolName[t], tool == t, kToolKey[t], sw[t]); y += 34; }
-        y += 6;
+        Col sw[T_COUNT] = {{0, 0, 0, 0}, C_FLOOR, C_YELLOW, C_GOAL, C_MUTED, rgb(0xb4bccb), rgb(0x9aa3b5), rgb(0xdd0806), rgb(0x7a5a3a), C_CYAN, C_ORANGE, C_CYAN, C_ORANGE, C_PAD, C_RED, {0, 0, 0, 0}};
         float hw = (w - 8) / 2;
+        for (int t = 0; t < T_COUNT; t++) { button(x + (t % 2) * (hw + 8), y, hw, 28, B_TOOL0 + t, kToolName[t], tool == t, kToolKey[t], sw[t]); if (t % 2) y += 32; }
+        if (T_COUNT % 2) y += 32;
+        y += 6;
         if (tool == T_ENEMY) {                                             // picture palette of every enemy
             g.text("ENEMIES", x, y, 11, C_MUTED, true); y += 18;
             const int cols = 4; float cw = (w - (cols - 1) * 6) / cols, ch = 46;
@@ -642,6 +835,33 @@ struct App {
                 g.textWrap(in->about, x, y, w, 12, C_MUTED); y += 34;
                 g.text("X turns it round", x, y, 12, C_MUTED); y += 24; }
         }
+        if (sel.k == Sel::LIFT) {                                          // the selected lift
+            const Lift& d = L.lifts[sel.i]; char b[128];
+            g.text("SELECTED LIFT", x, y, 11, C_MUTED, true); y += 18;
+            g.text(std::string(d.horiz ? "Goes across" : "Goes up and down") + (d.wide ? ", wide" : ", narrow"), x, y, 14, C_TEXT, true); y += 20;
+            snprintf(b, sizeof b, "Speed %d px a tick, starting %s   (9 / 0)", std::abs(d.speed), d.horiz ? (d.speed > 0 ? "right" : "left") : (d.speed > 0 ? "down" : "up")); g.text(b, x, y, 12, C_TEXT); y += 18;
+            snprintf(b, sizeof b, "Travels %d to %d   (- / =)", d.lo, d.hi); g.text(b, x, y, 12, C_TEXT); y += 18;
+            g.text("X: across / up and down    Z: wide / narrow", x, y, 12, C_MUTED); y += 24;
+        }
+        if (sel.k == Sel::WALL) { const Wall& d = L.walls[sel.i]; char b[96];
+            g.text("SELECTED WALL", x, y, 11, C_MUTED, true); y += 18;
+            g.text(d.style ? "Pillar (rocks break on it)" : "Rail (rocks pass through it)", x, y, 14, C_TEXT, true); y += 20;
+            snprintf(b, sizeof b, "From %d down to %d   (- / =)", (int)d.top, (int)d.bot); g.text(b, x, y, 12, C_TEXT); y += 18;
+            g.text("X: pillar / rail. Sammy can't roll or fly through it.", x, y, 12, C_MUTED); y += 24; }
+        if (sel.k == Sel::BAR) { const Bar& b = L.bars[sel.i]; char s[96];
+            g.text("SELECTED BAR", x, y, 11, C_MUTED, true); y += 18;
+            snprintf(s, sizeof s, "%d px long at height %d   (- / =)", (int)(b.r - b.l), (int)b.y); g.text(s, x, y, 12, C_TEXT); y += 18;
+            g.textWrap("In play, Q while jumping or falling puts Sammy's arm up; it catches the bar and he hangs. Space drops.", x, y, w, 12, C_MUTED); y += 40; }
+        if (sel.k == Sel::SIGN) { const Sign& sg = L.signs[sel.i];
+            g.text("SELECTED SIGN", x, y, 11, C_MUTED, true); y += 18;
+            g.textWrap(sg.text, x, y, w, 13, C_TEXT); y += 38;
+            g.text("R: edit the message    9 / 0: colour", x, y, 12, C_MUTED); y += 24; }
+        if (sel.k == Sel::LOCK) { const Lock& k = L.lock; char b[128];
+            g.text("SELECTED CODE LOCK", x, y, 11, C_MUTED, true); y += 18;
+            snprintf(b, sizeof b, "%d buttons (9 / 0), a code of %d presses (- / =)", (int)k.colours.size(), k.len); g.text(b, x, y, 12, C_TEXT); y += 18;
+            std::string op = k.liftT >= 0 ? "Opens: lift " + std::to_string(k.liftT + 1) + " appears" : k.wallT >= 0 ? "Opens: wall " + std::to_string(k.wallT + 1) + " goes" : "Opens: nothing yet";
+            g.text(op + "   (X)", x, y, 12, C_TEXT); y += 18;
+            g.textWrap("A new random code each time the level starts. A wrong code just starts it again.", x, y, w, 12, C_MUTED); y += 40; }
         button(x, y, hw, 28, B_UNDO, "Undo"); button(x + hw + 8, y, hw, 28, B_REDO, "Redo"); y += 34;
         button(x, y, hw, 28, B_SNAP, snap ? "Snap: on" : "Snap: off", false, "G"); button(x + hw + 8, y, hw, 28, B_SMOOTH, "Smooth", false, "M"); y += 42;
         g.text("LEVEL", x, y, 11, C_MUTED, true); y += 18;
@@ -652,7 +872,18 @@ struct App {
         button(x, y, hw, 28, B_PREV, "< Prev", false, "["); button(x + hw + 8, y, hw, 28, B_NEXT, "Next >", false, "]"); y += 34;
         button(x, y, hw, 28, B_SAVE, "Save", false, "Cmd S"); button(x + hw + 8, y, hw, 28, B_NEW, "New", false, "Cmd N"); y += 34;
         button(x, y, hw, 28, B_RENAME, "Rename", false, "R"); button(x + hw + 8, y, hw, 28, B_HELP, "Help", help, "H"); y += 34;
-        button(x, y, w, 28, B_BG, "Background " + std::to_string(L.background) + " of 10", false, "K"); y += 40;
+        button(x, y, hw, 28, B_BG, "Background " + std::to_string(L.background), false, "K"); button(x + hw + 8, y, hw, 28, B_TILES, "Platforms " + std::to_string(L.tiles), false, "Y"); y += 40;
+        {   // what in this level Sammy itself couldn't have (then it can't play exactly as it would in Sammy)
+            std::vector<std::string> v = notLikeSammy(L, P);
+            g.text("AS IN SAMMY?", x, y, 11, C_MUTED, true); y += 18;
+            if (v.empty()) { g.text("Yes: everything here is in Sammy", x, y, 13, C_GOAL); y += 24; }
+            else {
+                g.text(std::to_string(v.size()) + (v.size() == 1 ? " thing" : " things") + " Sammy can't have:", x, y, 13, C_ORANGE, true); y += 18;
+                for (size_t i = 0; i < v.size() && i < 4; i++) { g.textWrap("- " + v[i], x, y, w, 12, C_TEXT); y += 16 * std::max(1.0f, std::ceil(g.textWidth("- " + v[i], 12) / w)); }
+                if (v.size() > 4) { g.text("and " + std::to_string(v.size() - 4) + " more", x, y, 12, C_MUTED); y += 16; }
+                y += 8;
+            }
+        }
         if (!lastResult.empty()) { g.text("LAST TEST", x, y, 11, C_MUTED, true); y += 18; g.text(lastResult, x, y, 13, C_TEXT); y += 20; }
         (void)fn;
     }
@@ -662,15 +893,22 @@ struct App {
         g.text(playing ? "Play test" : "Level editor", x, 17, 16, C_MUTED);
         std::string hint;
         if (renaming) hint = "";
-        else if (playing) hint = "A D roll, Space jumps, S ducks, W up, Q rotor. Pointer height aims, click fires. R restarts, Esc edits.";
+        else if (playing) hint = "A D roll, Space jumps, S ducks, W up. Q uses a teleporter, reads a sign, presses a lock button, picks up, puts the arm up (jumping) or starts the rotor.";
         else switch (tool) {
             case T_SELECT: hint = "Click to select, drag to move. Double-click a floor to add a bend point. Delete removes."; break;
             case T_FLOOR: hint = drafting ? "Click for corners, drag for curves. Enter, double-click or right-click to finish." : "Click to start a floor. Click for straight pieces, drag for curves."; break;
             case T_START: hint = "Click where Sammy starts. He drops onto the floor below."; break;
-            case T_GOAL: hint = "Click a floor to make it (or stop it being) the goal."; break;
+            case T_GOAL: hint = "Click above a floor to put the exit teleporter there. In play: stand under it, press Q."; break;
+            case T_LADDER: hint = "Click on a floor (or just under it): a ladder goes down from it to the next floor below."; break;
+            case T_LIFT: hint = "Click to place a lift. Selected: X across / up and down, Z wide, 9 / 0 speed, - / = how far it goes."; break;
+            case T_WALL: hint = "Click where a wall's top goes: it reaches down to the floor below. Selected: X rail / pillar, - / = height."; break;
+            case T_BAR: hint = "Click to place a bar. In play Sammy jumps with his arm up (Q) to hang from it. Selected: - / = length."; break;
+            case T_TRAP: hint = "Click on a floor to put a trapdoor in it (click it again to take it away). Up to 3 a floor."; break;
+            case T_SIGN: hint = "Click above a floor for a sign, then type its message. Q next to it in play shows it. Selected: R edits, 9 / 0 colour."; break;
+            case T_LOCK: hint = "Click above a floor for the code lock. Selected: 9 / 0 buttons, - / = code length, X what it opens."; break;
             case T_BOOST: hint = "Click to place a boost item: top speed for a few seconds."; break;
             case T_FUEL: hint = "Click to place a fuel can: +450 gas for the rotor (Q)."; break;
-            case T_PAD: hint = padPending >= 0 ? "Now click where this pad leads. Esc cancels." : "Click a pad, then its partner. Rolling onto one sends Sammy to the other."; break;
+            case T_PAD: hint = padPending >= 0 ? "Now click where this pad leads. Esc cancels." : "Click above a floor for one teleporter, then for its partner. Q under one takes Sammy to the other."; break;
             case T_ENEMY: hint = "Pick an enemy in the panel, then click to place it on a floor. X turns it round."; break;
             case T_ERASE: hint = "Click anything to remove it."; break;
             default: break;
@@ -682,21 +920,34 @@ struct App {
         if (renaming) {
             float w = 420, h = 110, x0 = (W - w) / 2, y0 = H / 2 - h / 2;
             g.rect(0, 0, W, H, rgb(0, 140)); g.roundRect(x0, y0, w, h, 10, C_PANEL); g.frame(x0, y0, w, h, C_LINE);
-            g.text("Level name", x0 + 16, y0 + 14, 13, C_MUTED, true);
+            g.text(signEdit >= 0 ? "Sign message (a | starts a new line)" : "Level name", x0 + 16, y0 + 14, 13, C_MUTED, true);
             g.roundRect(x0 + 16, y0 + 36, w - 32, 32, 6, C_FIELD);
-            float tw = g.text(nameEdit, x0 + 26, y0 + 43, 16, C_TEXT);
+            std::string shown = nameEdit; while (shown.size() > 6 && g.textWidth(shown, 16) > w - 60) shown.erase(0, 1);
+            float tw = g.text(shown, x0 + 26, y0 + 43, 16, C_TEXT);
             if ((SDL_GetTicks() / 500) % 2) g.rect(x0 + 27 + tw, y0 + 42, 1.5f, 20, C_YELLOW);
             g.text("Enter to save, Esc to cancel", x0 + 16, y0 + 80, 13, C_MUTED);
         }
         if (help && !playing) drawHelp();
     }
+    void drawSign() {
+        if (playing && sam.signNow >= 0 && sam.signNow < (int)L.signs.size()) {   // a sign's message (the game waits)
+            std::string tx = L.signs[sam.signNow].text; for (auto& c : tx) if (c == '|') c = '\n';
+            float w = std::min(460.0f, kLevelW * fs_ - 40), x0 = fx + (kLevelW * fs_ - w) / 2, y0 = fy + kLevelH * fs_ * 0.28f;
+            std::vector<std::string> lines; { std::string cur; for (char c : tx) { if (c == '\n') { lines.push_back(cur); cur.clear(); } else cur += c; } lines.push_back(cur); }
+            float h = 64; for (auto& ln : lines) h += 20 * std::max(1.0f, std::ceil(g.textWidth(ln, 15) / (w - 32)));
+            g.roundRect(x0, y0, w, h, 8, rgb(0xf4f1e4, 245)); g.frame(x0, y0, w, h, rgb(0x000000), 2);
+            float y = y0 + 16; for (auto& ln : lines) { g.textWrap(ln, x0 + 16, y, w - 32, 15, rgb(0x101010)); y += 20 * std::max(1.0f, std::ceil(g.textWidth(ln, 15) / (w - 32))); }
+            g.text("Press any key or click to go on", x0 + 16, y0 + h - 26, 12, rgb(0x606060));
+        }
+    }
     void drawHelp() {
-        float w = 600, h = 548, x0 = fx + (kLevelW * fs_ - w) / 2, y0 = fy + 20;
+        float w = 600, h = 560, x0 = fx + (kLevelW * fs_ - w) / 2, y0 = fy + 20;
         g.roundRect(x0, y0, w, h, 10, rgb(0x0a0c11, 235)); g.frame(x0, y0, w, h, C_LINE);
         float y = y0 + 16;
         g.text("Keys", x0 + 18, y, 18, C_YELLOW, true); y += 32;
         const char* rows[][2] = {
-            {"V F S O B U T E", "tools: select, floor, start, goal, boost, fuel, pads, erase"},
+            {"V F S O D I", "tools: select, floor, start, exit, ladder, lift"}, {"W A J Q C", "wall, bar, trapdoor, sign, code lock"},
+            {"B U T N E", "boost, fuel, teleporters, enemies, erase"}, {"Y", "platform style (Sammy's 5 tile sets)"},
             {"P", "play the level from Sammy's start"}, {"Shift P", "play from the mouse pointer"},
             {"Esc", "stop playing / cancel what you are doing"},
             {"Enter", "finish the floor you are drawing"}, {"M", "smooth the selected floor into a curve"},
@@ -704,13 +955,21 @@ struct App {
             {"G", "snap to a 10 px grid on/off"}, {"L", "show the last test's path on/off"},
             {"Cmd Z / Shift Cmd Z", "undo / redo"}, {"Cmd S", "save (also saved when you play or change level)"},
             {"Cmd N", "new level"}, {"[  ]", "previous / next level"}, {"R", "rename the level"}, {"K", "next background"},
-            {"N", "enemies: pick one in the panel, click to place"}, {"X", "turn the selected enemy round"}, {"9 / 0  - / =", "change the selected enemy's two settings"},
-            {"Playing", "A D roll, Space jump, S duck, W up, Q rotor, mouse aims and fires"}};
+            {"X  Z", "the selected thing's other kind (the panel says); Z: lift wide"}, {"9 / 0  - / =", "the selected thing's settings"},
+            {"Playing", "A D roll, Space jump, S duck, W up, Q use / read / press / arm up / rotor"}};
         for (auto& r : rows) { g.text(r[0], x0 + 18, y, 14, C_TEXT, true); g.text(r[1], x0 + 178, y, 14, C_MUTED); y += 23; }
         g.text("Levels are saved in Documents / Quagmire 3 / Levels", x0 + 18, y + 6, 13, C_MUTED);
     }
     void draw() {
         layout(); g.updateScale(win);
+        if (playing) {                                          // just the game, on black
+            g.clear(rgb(0x000000));
+            drawField(); drawSign();
+            if (playFrames < 240) g.text(L.name + "      (Esc: back to the editor    R: restart    Cmd+F: full screen)", fx + 8, fy + 6, 13, rgb(0xffffff, (Uint8)std::min(255, (240 - playFrames) * 2)));
+            if (sam.dead) g.text("GAME OVER", fx + kLevelW * fs_ / 2 - 60, fy + kLevelH * fs_ / 2 - 20, 24, rgb(0xffff00));
+            SDL_RenderPresent(ren);
+            return;
+        }
         g.clear(C_BG);
         drawField(); drawPanel(); drawTop();
         SDL_RenderPresent(ren);
@@ -757,6 +1016,7 @@ struct App {
         if (const char* sc = std::getenv("Q3_SCRIPT")) { std::istringstream in(readFile(sc)); std::string l; while (std::getline(in, l)) script.push_back(l); }
         SDL_SetMainReady();
         if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER | SDL_INIT_EVENTS) != 0) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
+        if (!getenv("Q3_SCRIPT")) Sound::init();                          // Sammy's sounds (the game runs without them too)
         win = SDL_CreateWindow("Quagmire 3", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1280, 800, SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
         if (!win) { fprintf(stderr, "window: %s\n", SDL_GetError()); return 1; }
         SDL_SetWindowMinimumSize(win, 900, 620);
@@ -769,7 +1029,7 @@ struct App {
         std::error_code ec; fs::create_directories(levelDir, ec);
         scanFiles();
         {   // sample levels: copied the first time, and new ones added when a new version brings them (never overwritten)
-            const int kSamplesVersion = 5;
+            const int kSamplesVersion = 8;
             // sample files a new version redesigned: replaced only if still exactly as the old version shipped them
             static const unsigned long long kOldSamples[] = {0x3b2ac16288e11818ULL, 0x590004c4fe076f65ULL};   // 001/002 The Drop (before 0.5)
             auto fnv = [](const std::string& s) { unsigned long long h = 0xcbf29ce484222325ULL; for (unsigned char c : s) { h ^= c; h *= 0x100000001b3ULL; } return h; };
@@ -796,7 +1056,8 @@ struct App {
         openLevel(0);
         for (int i = 0; i < SDL_NumJoysticks(); i++) if (SDL_IsGameController(i)) { pad = SDL_GameControllerOpen(i); break; }
 
-        Uint64 freq = SDL_GetPerformanceFrequency(), last = SDL_GetPerformanceCounter(); double acc = 0;
+        Uint64 freq = SDL_GetPerformanceFrequency(), last = SDL_GetPerformanceCounter(); double acc = 0, avgDt = 1.0 / 60; unsigned frameNo = 0;
+        bool vsync = false; { SDL_RendererInfo ri; if (SDL_GetRendererInfo(ren, &ri) == 0) vsync = (ri.flags & SDL_RENDERER_PRESENTVSYNC) != 0; }
         const bool scripted = !script.empty();
         while (!quit) {
             SDL_Event e;
@@ -805,7 +1066,7 @@ struct App {
                 case SDL_QUIT: quit = true; break;
                 case SDL_KEYDOWN: key(e.key.keysym.sym, e.key.keysym.mod, true, e.key.repeat != 0); break;
                 case SDL_KEYUP: key(e.key.keysym.sym, e.key.keysym.mod, false, false); break;
-                case SDL_TEXTINPUT: if (renaming && nameEdit.size() < 48) nameEdit += e.text.text; break;
+                case SDL_TEXTINPUT: if (renaming && nameEdit.size() < (signEdit >= 0 ? 200u : 48u)) nameEdit += e.text.text; break;
                 case SDL_MOUSEMOTION: mx = (float)e.motion.x; my = (float)e.motion.y; mouseMove(); break;
                 case SDL_MOUSEBUTTONDOWN: {
                     mx = (float)e.button.x; my = (float)e.button.y;
@@ -829,13 +1090,19 @@ struct App {
             }
             if (std::fabs(padStickY) > 0.25f && playing) { if (!padAiming) { padAim = (float)aimNow(); padAiming = true; } padAim = std::max(1.0f, std::min((float)kAimBands, padAim + padStickY * 0.25f)); }
             if (scripted) { runScript(); if (playing) stepPlay(); if (quit) break; continue; }   // one game step per script frame, no drawing
-            Uint64 now = SDL_GetPerformanceCounter(); acc += (double)(now - last) / freq; last = now;
-            if (acc > 0.25) acc = 0.25;
-            // the game steps at the Mac's tick rate (60.15 a second); Sammy moves every 2nd tick, as in the original
+            Uint64 now = SDL_GetPerformanceCounter(); double dt = (double)(now - last) / freq; last = now;
+            if (dt > 0 && dt < 0.1) avgDt = avgDt * 0.95 + dt * 0.05;      // how often the screen is actually refreshing
+            // The game steps 60 times a second (the Mac's ticks); Sammy moves every 2nd step, as in the original. On a
+            // 60 Hz (or 120 Hz) screen the steps are locked to the screen's refreshes, so every one of Sammy's moves
+            // shows for exactly the same time: stepping by the clock instead makes some moves show for one refresh
+            // and others for three, which is what makes motion judder.
             const double kMacTick = 1.0 / 60.1475;
-            while (acc >= kMacTick) { acc -= kMacTick; if (playing) stepPlay(); }
+            if (avgDt > 0.0150 && avgDt < 0.0185) { if (playing) stepPlay(); acc = 0; }
+            else if (avgDt > 0.0075 && avgDt < 0.0092) { if (playing && (frameNo & 1)) stepPlay(); acc = 0; }
+            else { acc += dt; if (acc > 0.25) acc = 0.25; while (acc >= kMacTick) { acc -= kMacTick; if (playing) stepPlay(); } }
+            frameNo++;
             draw();
-            SDL_Delay(1);                                                   // a little rest each frame (the screen refresh paces drawing)
+            if (!vsync) SDL_Delay(1);                                       // (with vsync the screen refresh paces drawing)
         }
         autosave();
         if (pad) SDL_GameControllerClose(pad);

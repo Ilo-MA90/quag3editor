@@ -2,9 +2,10 @@ quagmire3-level 1
 name Bat Cave
 background 7
 start 40 370
+exit 595 380
 floor 20,380 530,380
 floor 150,250 500,250
-floor goal 555,380 620,380
+floor 555,380 620,380
 enemy 7 200 256 right 1 1
 enemy 7 300 256 right 1 1
 enemy 7 420 256 right 1 1

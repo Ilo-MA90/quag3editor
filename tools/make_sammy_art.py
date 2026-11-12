@@ -30,7 +30,17 @@ sheets = [
     ('misc',  masked(132, 131, (0, 0, 57, 64))),     # lives icon, teleporter domes, rock, potion
     ('pad',   masked(176, 177, (0, 0, 101, 16))),    # floor pad
     ('hud',   pic(129, (0, 0, 640, 52)).convert('RGBA')),   # status bar
+    ('arm',   masked(188, 189, (0, 0, 6, 12))),      # Sammy's grabbing arm (its top also caps the ends of bars)
 ]
+# the code lock's buttons: five colours, pressed (grey) and the red-barred one, 11 x 12 each, 13 apart; one mask for all
+def lock_sheet():
+    im = pic(191, (0, 0, 11, 77)).convert('RGBA'); mk = pic(192, (0, 0, 11, 12)).convert('L'); px = im.load(); m = mk.load()
+    for y in range(im.height):
+        for x in range(im.width):
+            r, g, b, _ = px[x, y]; my = y % 13
+            px[x, y] = (r, g, b, 255 if my < 12 and m[x, my] < 128 else 0)
+    return im
+sheets.append(('lock', lock_sheet()))
 # enemy sprite sheets (picture, mask): used by the enemy table in src/enemies.cpp
 ENEMY_PICS = [135, 139, 144, 146, 148, 152, 154, 158, 160, 166, 168, 178, 193, 195, 197, 199, 201, 203, 205, 207, 209, 211, 214]
 for pid in ENEMY_PICS:

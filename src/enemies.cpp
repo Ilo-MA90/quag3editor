@@ -10,6 +10,7 @@
 // Things Sammy has that Quagmire 3 does not (moving platforms, ladders, the last level's boss stages) are
 // left out where the original code looks at them; everything else is as in the original.
 #include "enemies.h"
+#include "world.h"
 #include <algorithm>
 #include <cstdlib>
 
@@ -79,6 +80,7 @@ static int g02(int n) {                        // Sammy: round(0.2 * n) through 
 }
 static void sound(FoeWorld& w, int id) { w.sounds.push_back(id); }
 static void killForGood(Foe& f) { f.on = false; f.gone = true; }
+static void killedForGood(Foe& f) { killForGood(f); f.killed = true; }   // (those that also clear the level's "still there" flag)
 static void hurt(FoeWorld& w, int n) { if (w.health) *w.health -= n; }
 static void kill(FoeWorld& w) { if (w.health) *w.health = 0; }
 static void score(FoeWorld& w, long n) { if (w.score) *w.score += n; }
@@ -142,7 +144,7 @@ static void bat(Foe& f, FoeWorld& w) {
         case 27: FR(f, 28, 16, 11, 25, 17, 0, 0, 0, 1); break;
         }
         addR(f.r, 0, 6, 0, 6);
-        if (480 + 10 < f.r.t) { killForGood(f); return; }
+        if (480 + 10 < f.r.t) { killedForGood(f); return; }        // (CODE 3 $4016)
     }
     switch (f.st) {
     case 10: FR(f, 11, 16, 11, 25, 17, -1, 4, 1, 1); break;
@@ -208,6 +210,18 @@ static void throwerRock(Foe& f, FoeWorld& w) {
             f.w6 = 0;
         }
     }
+    if (w.liftsRT) for (const LiftRT& d : *w.liftsRT) {         // a lift: it bounces up off it
+        if (!d.on) continue;
+        if (!(sect(f.r, d.r) && f.r.b > f.p.b)) continue;
+        int moved = d.r.b - d.p.b;
+        if (!d.horiz && d.speed <= 0) f.wC = (short)-(moved - d.speed);
+        else if (!d.horiz && d.speed > 0) f.wC = (short)-(moved + d.speed);
+        else f.wC = (short)-(moved - 1);
+        setR(f.r, f.r.l, d.r.t - 8, f.r.r, d.r.t);
+        if (std::abs(f.wC) - 2 < 0) f.wC = -2;
+        f.w6 = 0;
+    }
+    if (w.walls) for (const QR& wl : *w.walls) if (sect(f.r, wl)) f.wA = (short)-f.wA;   // a wall: it bounces back
     if (f.r.t > 500 || f.r.r < -12 || f.r.l > 650) { f.st = 1; f.r = f.q; }
 }
 static void thrower(Foe& f, FoeWorld& w) {
@@ -238,7 +252,7 @@ static void eyes(Foe& f, FoeWorld& w) {
         setR(f.r, f.r.l - 2, f.r.t - 2, f.r.l + 19, f.r.t + 14);
         break;
     case 501: case 502: case 503: case 504: case 505: case 506: case 507: case 508: f.st++; break;
-    case 509: killForGood(f); break;
+    case 509: killedForGood(f); break;                          // (CODE 3 $4994)
     case 1: FR(f, 50, 0, 0, 19, 10); break;
     case 50: FR(f, 51, 0, 0, 19, 10); break;
     case 51: FR(f, 2, 0, 0, 19, 10); break;
@@ -286,9 +300,10 @@ static void eyes(Foe& f, FoeWorld& w) {
 
 // ---------- 5: wizard (CODE 3 $3B4C, rock check $3A32) ----------
 static bool wizardSeesRock(Foe& f, FoeWorld& w) {
-    // Sammy starts this flag from a register holding the enemy's slot number; for slots 2-7 that works out
-    // the same as starting from "no", which is what is used here.
-    int d7 = 0;
+    // Sammy starts this flag from a register holding the enemy's slot number: in slot 1 it already reads "seen"
+    // (and that wizard turns round every tick); in the others a rock in slot 1 that isn't seen leaves the slot
+    // number there, which isn't "seen" but still makes the sound
+    int d7 = f.slot;
     if (w.rocks) for (int i = 0; i < 5; i++) {
         if (d7 == 1) continue;
         if (i >= (int)w.rocks->size() || !(*w.rocks)[i].on) { d7 = 0; continue; }
@@ -298,7 +313,7 @@ static bool wizardSeesRock(Foe& f, FoeWorld& w) {
         if ((rk.dx > 0 && rk.r.l < f.r.l && face) || (rk.dx < 0 && rk.r.l > f.r.l && !face)) d7 = 1;
         else if (rk.dx == 0 && ((rk.r.l < f.r.l && face) || (rk.r.l > f.r.l && !face))) d7 = 1;
     }
-    if (d7 == 1 && f.st > 5) sound(w, 403);
+    if (d7 != 0 && f.st > 5) sound(w, 403 | kSndIfQuiet);       // (only when no sound is playing: CODE 1 $5382)
     return d7 == 1;
 }
 static void wizard(Foe& f, FoeWorld& w) {
@@ -324,10 +339,10 @@ static void wizard(Foe& f, FoeWorld& w) {
         if (f.st > 0) { if (f.face) addR(f.r, -f.wA, 0, -f.wA, 0); else addR(f.r, f.wA, 0, f.wA, 0); }
     } else if (f.st < 500) f.face = f.face ? 0 : 1;
     if (f.r.r < -15 && f.face) {
-        if (f.st > 500) killForGood(f);
+        if (f.st > 500) killedForGood(f);                         // (CODE 3 $3D9C)
         f.face = 0; f.st = -30;
     } else if (f.face != 1 && f.r.l > 650) {
-        if (f.st > 500) killForGood(f);
+        if (f.st > 500) killedForGood(f);                         // (CODE 3 $3DD8)
         f.face = 1; f.st = -30;
     }
     f.st++;
@@ -390,7 +405,7 @@ static void mine(Foe& f, FoeWorld& w) {
             else if (f.face) { if (w.health) *w.health /= 2; f.face = 0; }
         }
         if (f.st == 511) { setR(f.f, 0, 0, 0, 0); setR(f.r, f.r.l, f.r.t, f.r.l, f.r.t); }
-        if (f.st == 512) { killForGood(f); return; }
+        if (f.st == 512) killedForGood(f);                         // (CODE 3 $2A98; the count still goes on)
         f.st++;
     }
 }
@@ -493,7 +508,14 @@ static void padMove(Foe& f, FoeWorld& w, int dir, bool& bounced) {
         if (sect(mkRect(pl.l, pl.y, pl.r, pl.y + 8), f.r)) {
             if (w.random(3) == 2) sound(w, 422);
             if (dir == 3) f.w30 = f.wA; else f.w30 = -f.wA;
-            bounced = true;
+            bounced = true; dir = dir == 3 ? 4 : 3;
+        }
+    }
+    if ((dir == 1 || dir == 2) && !bounced && w.walls) for (const QR& wl : *w.walls) {   // CODE 7 $2658: walls turn it round
+        if (sect(wl, f.r)) {
+            if (w.random(3) == 2) sound(w, 422);
+            if (dir == 1) f.w2E = f.wA; else f.w2E = -f.wA;
+            bounced = true; dir = dir == 1 ? 2 : 1;
         }
     }
 }
@@ -610,13 +632,13 @@ static void hopper(Foe& f, FoeWorld& w) {
     case 72: FR(f, 73, 54, 0, 71, 36); break;
     case 73: FR(f, 74, 36, 0, 53, 36); break;
     case 74: FR(f, 75, 18, 0, 35, 34, 0, 2, 0, 0); break;
-    case 75: FR(f, 200, 234, 0, 251, 32, 0, 2, 0, 0); break;
+    case 75: FR(f, 200, 234, 0, 251, 32, 0, 2, 0, 0); w.random(12); break;   // (CODE 6 $3256: its eyes flicker, at random)
     case 20: if (std::abs(f.r.t - f.p.t) - 5 < 0 && f.w6 > 0) FR(f, 21, 180, 0, 197, 36); break;
     case 21: FR(f, 22, 198, 0, 215, 36); break;
     case 22: FR(f, 23, 216, 0, 233, 36); break;
     case 23: FR(f, 24, 36, 0, 53, 36); break;
     case 24: FR(f, 25, 18, 0, 35, 34, 0, 2, 0, 0); break;
-    case 25: FR(f, 100, 234, 0, 251, 32, 0, 2, 0, 0); break;
+    case 25: FR(f, 100, 234, 0, 251, 32, 0, 2, 0, 0); w.random(12); break;
     case 100: if (std::abs(f.wA) * 6 < f.w2E) f.st = 26; break;
     case 200: if (std::abs(f.wA) * 6 < f.w2E) f.st = 76; break;
     case 26: FR(f, 27, 18, 0, 35, 34, 0, -2, 0, 0); break;
@@ -661,7 +683,7 @@ static void demon(Foe& f, FoeWorld& w) {
             if (w.boss != 5) f.w6--;
             if (f.w6 == 0) { f.st = 100; sound(w, 430); score(w, 2500); }
             else { score(w, 500); f.st = 150; sound(w, 448); }
-        } else if (f.w32 == 35 && w.boss != 5) {
+        } else if (f.w32 == 35 && !w.samLift && w.boss != 5) {
             f.st = 35; f.w30 = -f.w30; f.w2E = -f.w2E; f.q.l = 5;
         } else f.st = f.w32;
     }
@@ -679,6 +701,11 @@ static void demon(Foe& f, FoeWorld& w) {
     case 158: f.st = 1; break;
     case 1:
         if (w.random(15) == 5) {
+            if (w.samLiftH) {                          // Sammy on a lift going across: it comes from the right, above him
+                f.r = mkRect(600, w.sam.t - 80, 629, w.sam.t - 33);
+                FR(f, 2, 30, 0, 59, 47); f.face = 0; f.w2E = 1;
+                break;
+            }
             w.boss = 1; sound(w, 444);
             f.r.t = (short)w.random(346); f.r.b = f.r.t + 47;
             if (w.sam.t - 5 < f.r.t && w.sam.b + 7 > f.r.b) addR(f.r, 0, 80, 0, 80);
@@ -715,6 +742,7 @@ static void demon(Foe& f, FoeWorld& w) {
     case 33: FR(f, 34, 356, 0, 371, 15, 3, 3, -3, -3); break;
     case 34: f.st = 35; f.w2E = 0; f.w30 = 0; f.q = w.sam; f.wC = 0; break;
     case 35: {                                     // the fireball homes in on where Sammy was
+        if (w.samLiftH) { int h = f.q.b - f.q.t; f.q.b = (short)w.samLiftFix; f.q.t = (short)(f.q.b - h); }   // (on his lift's level)
         int sp = f.wA - 2 * f.w6;
         if (f.r.l > f.q.r && f.w2E == 0 && f.wC != 5) f.w2E = (short)-sp;
         if (f.r.r < f.q.l && f.w2E == 0 && f.wC != 5) f.w2E = (short)sp;
@@ -792,11 +820,13 @@ static void gasThief(Foe& f, FoeWorld& w) {
         f.st -= 30; f.wA = 11; f.q.b = 15;
     }
     switch (f.st) {
-    case 1:
+    case 1: {
         f.w6 = 0;
+        QR wl; if (w.wallsNo && f.wC >= 1 && f.wC <= (int)w.wallsNo->size()) wl = (*w.wallsNo)[f.wC - 1];
+        setR(f.q, wl.l - 4, wl.t - 7, wl.l + 12, wl.t);                               // its nest, on top of its wall (wC)
         stamp(f, mkRect(0, 63, 16, 70), mkRect(f.q.l, f.q.t, f.q.l + 16, f.q.t + 7));   // the nest
         f.wA = 1; f.q.b = 0; f.q.r = 0; f.st = 2; f.face = 1; f.w2E = 0;               // (Sammy reuses the nest box's bottom as a flag)
-        break;
+        break; }
     case 2:
         if (!samOK(w)) break;
         if ((w.gas && *w.gas > 0) || f.w6 == -100 || f.w6 == -200) {
@@ -858,7 +888,10 @@ static void gasThief(Foe& f, FoeWorld& w) {
 // ---------- 18: snake (CODE 6 $103C) ----------
 static void snake(Foe& f, FoeWorld& w) {
     QR s = samN(w); s.t -= 17;
-    if (sect(s, f.r) && samOK(w) && w.health && *w.health > 0 && w.samTrack) w.knock = true;   // knocks him off a track
+    if (sect(s, f.r) && samOK(w) && w.health && *w.health > 0 && w.samTrack) {   // knocks him off his bar
+        w.knock = true; w.samTrack = false;
+        if (w.knockFn) w.knockFn(w.knockArg, w);
+    }
     if (f.st == 500) { f.st = f.w6; f.q.b = 5; score(w, 50); }
     const Plat& pl = f.plat;
     switch (f.st) {
@@ -1022,7 +1055,12 @@ static void knight(Foe& f, FoeWorld& w) {
 
 // ---------- 20: gun turret (CODE 7 $149E) ----------
 static void turret(Foe& f, FoeWorld& w) {
-    if (f.st == 1) { FR(f, 5, 0, 63, 20, 72); f.wC = 0; }   // (Sammy hangs it on a ladder; here it stays where it was put)
+    if (f.st == 1) {                                     // hung on the side of its wall (wC), at the height wA
+        FR(f, 5, 0, 63, 20, 72);
+        int wx = 0; if (w.wallsNo && f.wC >= 1 && f.wC <= (int)w.wallsNo->size()) wx = (*w.wallsNo)[f.wC - 1].l;
+        if (f.face) setR(f.r, wx - 20, f.wA, wx, f.wA + 9); else setR(f.r, wx + 8, f.wA, wx + 28, f.wA + 9);
+        f.wC = 0;
+    }
     if (f.st == 500 || (f.w2E > 0 && f.w2E != 100 && f.w2E != 200)) {   // hit: show the damage for a moment
         switch (f.f.t) {
         case 0: f.st = 2; break; case 24: f.st = 3; break; case 46: f.st = 4; break; case 58: f.st = 8; break;
@@ -1046,7 +1084,7 @@ static void turret(Foe& f, FoeWorld& w) {
         int d7;
         switch (f.st) { case 2: d7 = f.r.t + 14; break; case 3: d7 = f.r.t + 12; break; case 4: d7 = f.r.t + 7; break; default: d7 = f.r.t; }
         d7 -= w.sam.t + 15;
-        int d5 = f.face == 1 ? f.r.l - w.sam.l : f.r.r - w.sam.r;
+        int d5 = f.face == 1 ? f.r.r - w.sam.r : f.r.l - w.sam.l;   // (CODE 7 $18B2)
         int want = f.st;
         if (d7 == 0) d7 = 1;
         if (d5 == 0) d5 = 1;
@@ -1247,7 +1285,7 @@ static void shadow(Foe& f, FoeWorld& w) {
         break;
     case 20:
         FR(f, 20, 0, 125, 31, 149, 6, 0, 6, 0);
-        if (f.r.l > 650) killForGood(f);
+        if (f.r.l > 650) killedForGood(f);                         // (CODE 7 $0AE0)
         break;
     }
     f.w2E = f.st;
@@ -1299,6 +1337,13 @@ static void bomber(Foe& f, FoeWorld& w) {
             if (before.t <= pl.y && f.q.b >= pl.y && f.q.l > pl.l && f.q.r < pl.r) {
                 f.w2E = 200; f.w32 = f.q.b;
                 setR(f.q, f.q.l - 18, pl.y - 27, f.q.r + 18, pl.y);
+                f.xf = mkRect(82, 0, 124, 27); f.xr = f.q;
+            }
+        }
+        if (f.w2E != 200 && w.lifts) for (const QR& d : *w.lifts) {   // a lift stops it too
+            if (before.t <= d.t && f.q.b >= d.t && f.q.l > d.l && f.q.r < d.r) {
+                f.w2E = 200; f.w32 = f.q.b;
+                setR(f.q, f.q.l - 18, d.t - 27, f.q.r + 18, d.t);
                 f.xf = mkRect(82, 0, 124, 27); f.xr = f.q;
             }
         }
@@ -1435,43 +1480,100 @@ QR placedBox(const Enemy& e) {
     return mkRect((int)e.x, (int)e.y, (int)e.x + w, (int)e.y + h);
 }
 
-Foe makeFoe(const Enemy& e, int slot, const std::vector<Plat>& plats) {   // CODE 5 $2D84
+// Sammy's enemy builder (CODE 5 $2D80, its table at $305C): an enemy is placed by an x and a platform number; the
+// top of its box is that platform's height plus an amount for its type (types 11 and 13 place a second box). The
+// 'raw' types take a height in the platform number's place. Quagmire 3 numbers its floors as Sammy's platforms
+// (floor 1 is platform 1), so an enemy placed at its floor's height gets that floor's number.
+static bool rawPlace(int t) { return t == 5 || t == 16 || t == 17 || t == 20 || t == 24 || t == 25; }
+bool enemyPlaceTable(int t, int w6, int& a, int& b, int& c) {
+    switch (t) {
+    case 1: a = -10; b = 19; c = 10; return true;  case 2: a = -23; b = 50; c = 24; return true;
+    case 3: a = -27; b = 31; c = 27; return true;  case 4: a = -47; b = 11; c = 0; return true;
+    case 6: a = -9; b = 0; c = 0; return true;     case 7: a = 6; b = 7; c = 9; return true;
+    case 8: a = -3; b = 25; c = 3; return true;    case 9: a = -5; b = w6 == 1 ? 12 : 18; c = 5; return true;
+    case 10: a = 6; b = 17; c = 6; return true;    case 11: a = -32; b = 24; c = 32; return true;
+    case 12: a = -32; b = 18; c = 32; return true; case 13: a = -12; b = 42; c = 12; return true;
+    case 14: a = -43; b = 13; c = 43; return true; case 15: a = -32; b = 17; c = 32; return true;
+    case 18: a = -6; b = 21; c = 6; return true;   case 19: a = -38; b = 20; c = 38; return true;
+    case 22: a = -15; b = 27; c = 15; return true; case 23: a = -30; b = 31; c = 24; return true;
+    }
+    return false;
+}
+static Plat platformNo(const std::vector<Plat>& plats, int k) {      // Sammy's platform k (Quagmire 3's floor k - 1)
+    Plat out; bool first = true;
+    for (const Plat& p : plats) if (p.on && p.floor == k - 1) {
+        if (first) { out = p; first = false; } else { out.l = std::min(out.l, p.l); out.r = std::max(out.r, p.r); }
+    }
+    return out;
+}
+int enemyPlatArg(const Enemy& e, const std::vector<Plat>& plats, const std::vector<Plat>* bars, const std::vector<QR>* walls) {
+    int y = (int)std::lround(e.y), x = (int)std::lround(e.x);
+    if ((e.type == 17 || e.type == 20) && walls) {                       // a gas thief's nest sits on a wall; a turret hangs on one
+        int best = -1, bd = 99999;
+        for (size_t i = 0; i < walls->size() && i < 8; i++) { const QR& wl = (*walls)[i]; if (wl.r <= wl.l) continue;
+            int d;
+            if (e.type == 17) d = std::abs(wl.l - (x + 4)) + std::abs(wl.t - (y + 7));
+            else { int want = e.face ? x + 20 : x - 8; d = std::abs(wl.l - want); if (y < wl.t - 9 || y > wl.b) d += 1000; }
+            if (d < bd) { bd = d; best = (int)i + 1; } }
+        return bd <= (e.type == 17 ? 24 : 12) ? best : -1;
+    }
+    if (rawPlace(e.type)) return y;
+    if (e.type == 21) return 0;
+    if (e.type == 18 && bars) {                                          // a snake: the number of the bar it is on
+        int best = -1, bd = 99999, cx = (int)std::lround(e.x) + 10;
+        for (size_t i = 0; i < bars->size(); i++) { const Plat& b = (*bars)[i]; if (cx < b.l - 4 || cx > b.r + 4) continue;
+            int d = std::abs(b.y - (y + 6)); if (d < bd) { bd = d; best = (int)i + 1; } }
+        return best;
+    }
+    int a, b, c; if (!enemyPlaceTable(e.type, e.w6, a, b, c)) return -1;
+    int first = -1, cx = (int)std::lround(e.x) + b / 2;                 // (of floors at that height, the one under it)
+    for (int k = 1; k <= 64; k++) { Plat p = platformNo(plats, k); if (!p.on || p.y + a != y) continue;
+        if (cx >= p.l && cx <= p.r) return k; if (first < 0) first = k; }
+    return first;
+}
+
+Foe makeFoe(const Enemy& e, int slot, const std::vector<Plat>& plats, const std::vector<Plat>* bars, const std::vector<QR>* walls) {   // CODE 5 $2D80
     Foe f;
-    f.type = (short)e.type; f.slot = slot; f.on = true; f.b2 = 1;
+    const int t = e.type, x = (int)std::lround(e.x);
+    int arg = enemyPlatArg(e, plats, bars, walls);
+    int a = 0, b = 0, c = 0; bool table = enemyPlaceTable(t, e.w6, a, b, c);
+    int py;                                                              // the height the builder adds to
+    if (arg >= 1 && !rawPlace(t)) { Plat p = platformNo(plats, arg); py = p.on ? p.y : 0; }
+    else py = (int)std::lround(e.y) - a;                                 // (not at a floor's height: Quagmire 3 only)
+    if (arg < 0) arg = (int)std::lround(e.y);
+    f.type = (short)t; f.slot = slot; f.on = true; f.b2 = 1; f.st = 1;
     f.face = (uint8_t)(e.face ? 1 : 0);
-    f.w6 = (short)e.w6; f.wA = (short)e.wA; f.wC = 1; f.st = 1;
-    const EnemyInfo* in = enemyInfo(e.type);
-    int x = (int)e.x, y = (int)e.y, w = in ? in->placeW : 16, h = in ? in->placeH : 16;
-    if (e.type == 9) w = e.w6 == 1 ? 12 : 18;
-    f.r = mkRect(x, y, x + w, y + h);
-    switch (e.type) {
-    case 4: f.r = mkRect(x, y, x + 11, y); break;
-    case 6: f.r = mkRect(x, y, x, y); break;
-    case 11: f.q = mkRect(x, y, x + 24, y + 32); f.r = mkRect(x, y, x, y); break;
-    case 13: f.q = mkRect(x, y, x + 42, y + 12); f.r = mkRect(x, y, x, y); break;
-    case 16: case 25: f.r = mkRect(x, y, x, y); break;
-    case 17: f.q = mkRect(x, y, x + 16, y + 7); f.r = QR(); break;
-    case 20: f.r = mkRect(x, y, x + 20, y + 9); break;
-    case 21: f.r = mkRect(x, 0, x, 0); break;
-    case 24: f.wA = (short)y; f.r = QR(); break;
+    f.w6 = (short)e.w6; f.wA = (short)e.wA; f.wC = 1;
+    f.r.t = (short)arg; f.r.l = (short)x; f.r.b = 0; f.r.r = 0;        // SetRect(x, its platform number, 0, 0)
+    if (t == 5) { f.r.r = (short)(x + 33); f.r.b = (short)(f.r.t + 37); }
+    else if (t == 21) f.r = mkRect(x, 0, x, 0);
+    else if (table && t != 18) {
+        QR box = mkRect(x, py + a, x + b, py + a + c);
+        if (t == 11 || t == 13) f.q = box; else f.r = box;
+    } else if (t == 18) {
+        Plat p = arg >= 1 ? platformNo(plats, arg) : Plat();             // (a snake's number is its bar's, used as a platform's here)
+        f.r = mkRect(x, (p.on ? p.y : 0) + a, x + b, (p.on ? p.y : 0) + a + c);
     }
-    if (e.type == 19) f.b2 = f.face;
-    if (e.type == 2) f.st = f.wA;
     f.p = f.r;
-    // the floor it stands on: Sammy's platform under the enemy (for walkers, and for "is Sammy on my floor")
-    if (in && in->onFloor) {
-        int top = (e.type == 11 || e.type == 13) ? f.q.t - in->placeA : y - in->placeA;
-        int cx = x + w / 2;
-        int best = 99999;
-        for (const Plat& p : plats) {
-            if (!p.on || cx < p.l - 2 || cx > p.r + 2) continue;
-            int d = std::abs(p.y - top);
-            if (d < best && d < 24) { best = d; f.plat = p; }
-        }
-        if (!f.plat.on) { f.plat.on = true; f.plat.l = 0; f.plat.r = 640; f.plat.y = (short)top; f.plat.floor = -1; }
-        // a walker uses the whole floor it is on, not just the piece under it
-        if (f.plat.floor >= 0) for (const Plat& p : plats)
-            if (p.on && p.floor == f.plat.floor) { f.plat.l = std::min(f.plat.l, p.l); f.plat.r = std::max(f.plat.r, p.r); }
+    if (t == 2) {                                                        // CODE 2 $412C, once the level is built: the thrower's
+        QR box = f.r;                                                    // pipe is drawn there, and it waits hidden at its mouth
+        f.stamps.push_back({f.face ? mkRect(0, 0, 50, 24) : mkRect(0, 29, 50, 53), box});
+        if (f.face) f.r = mkRect(box.l - 23, box.t - 15, box.l + 3, box.b - 11); else f.r = mkRect(box.r - 3, box.t - 15, box.r + 23, box.b - 11);
+        f.p = f.r;
     }
+    if (t == 20) f.wA = (short)std::lround(e.y);                         // (a turret's height on its wall)
+    if (t == 12) f.wA = (short)arg;                                      // (a spear man walks the platform its second setting names: its own)
+    if (t == 15 || t == 23 || t == 17 || t == 18 || t == 19 || t == 20 || t == 22) f.wC = (short)arg;
+    if (t == 19) f.b2 = f.face;
+    if (t == 2) f.st = f.wA;
+    // the floor (or bar) its routine works with
+    if (t == 18) { if (bars && arg >= 1 && arg <= (int)bars->size()) { f.plat = (*bars)[arg - 1]; f.plat.on = true; f.plat.floor = -1; } }
+    else if (t == 15 || t == 23 || t == 19 || t == 22) f.plat = platformNo(plats, f.wC);
+    else if (t == 12) f.plat = platformNo(plats, f.wA);
+    else {
+        const EnemyInfo* in = enemyInfo(t);
+        if (in && in->onFloor && arg >= 1 && !rawPlace(t)) f.plat = platformNo(plats, arg);
+    }
+    if (!f.plat.on) { f.plat.on = true; f.plat.l = 0; f.plat.r = 640; f.plat.y = (short)(py); f.plat.floor = -1; }
     return f;
 }

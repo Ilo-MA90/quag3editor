@@ -2,8 +2,8 @@
 #   make            build ./quagmire3
 #   make test       build and run the self-test on the sample levels
 CXX ?= c++
-SRC := src/app.cpp src/gfx.cpp src/look.cpp src/world.cpp src/sammy.cpp src/enemies.cpp src/selftest.cpp
-HDR := src/gfx.h src/look.h src/world.h src/enemies.h src/font_atlas.inc src/sammy_art.inc
+SRC := src/app.cpp src/gfx.cpp src/look.cpp src/world.cpp src/sammy.cpp src/enemies.cpp src/selftest.cpp src/sound.cpp src/original.cpp
+HDR := src/original.h src/gfx.h src/look.h src/world.h src/enemies.h src/sound.h src/font_atlas.inc src/sammy_art.inc src/sammy_sounds.inc
 CXXFLAGS ?= -O2
 ALL_FLAGS = $(CXXFLAGS) -std=c++17 -Wall -Wextra $(shell sdl2-config --cflags)
 SDL_LIBS ?= $(shell sdl2-config --libs)

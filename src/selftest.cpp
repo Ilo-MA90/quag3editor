@@ -2,6 +2,7 @@
 // Run:  quagmire3 --selftest <levels folder>     (prints PASS/FAIL lines, exit code 0 when all pass)
 #include "world.h"
 #include <cmath>
+#include <cstdlib>
 #include <cstdio>
 #include <fstream>
 #include <functional>
@@ -15,9 +16,31 @@ static bool readLevel(const std::string& path, Level& L) {
 }
 
 using Plan = std::function<void(const Sammy&, int, Input&)>;
+// once Sammy stands on the floor under the exit, the player rolls over under its dome and holds Q
+static bool exitSeek(const Level& L, const Sammy& s, Input& in) {
+    if (!L.hasExit()) return false;
+    if (s.st == 50 || s.st == 55) return true;
+    float fy0 = floorUnder(L, L.exit);
+    if ((s.st == 11 || s.st == 7 || s.st == 10) && s.r.b < fy0 && std::fabs((s.r.l + s.r.r) / 2.0f - L.exit.x) < 60) { in = Input(); in.aim = 9; return true; }   // over it: let go
+    bool standing = s.st == 0 || s.st == 13 || s.st == 5 || s.st == 6 || s.st == 3 || s.st == 4 || s.st == 15 || s.st == 16 || s.st == 17;
+    float fy = floorUnder(L, L.exit), cx = (s.r.l + s.r.r) / 2.0f;
+    if (!standing || std::fabs(s.r.b - fy) > 1.5f) return false;
+    const Floor* ef = nullptr;                                     // the floor the exit hangs over: Sammy has to be on that one
+    for (auto& f : L.floors) for (auto& g : f.segs) { float x1 = std::min(g.x1, g.x2), x2 = std::max(g.x1, g.x2);
+        if (L.exit.x >= x1 && L.exit.x <= x2 && std::fabs(g.y1 + (L.exit.x - g.x1) / (g.x2 - g.x1) * (g.y2 - g.y1) - fy) < 1) ef = &f; }
+    if (!ef) return false;
+    float lo = 1e9f, hi = -1e9f; for (auto& p : ef->pts) { lo = std::min(lo, p.x); hi = std::max(hi, p.x); }
+    if (cx < lo || cx > hi) return false;
+    in = Input(); in.aim = 9;
+    QR b = teleporterBox(L, L.exit);                               // Q works when the middle of him is under the dome
+    bool under = s.r.l + 5 < b.r && s.r.r - 5 > b.l;
+    if (s.st == 5 || s.st == 6) { if (!under) { bool r = (b.l + b.r) / 2.0f > cx; in.right = r; in.left = !r; } return true; }
+    if (under) in.rotorHeld = true; else if ((b.l + b.r) / 2.0f > cx) in.right = true; else in.left = true;
+    return true;
+}
 static Sammy play(const Level& L, const Params& P, const Plan& plan, int frames = 1500) {
     Sammy s = newSammy(L);
-    for (int f = 0; f < frames && !s.won && !s.dead && s.lives == 3; f++) { Input in; plan(s, f, in); stepSammy(L, s, P, in); }   // one attempt: stops at the first lost life
+    for (int f = 0; f < frames && !s.won && !s.dead && s.lives == 3; f++) { Input in; plan(s, f, in); exitSeek(L, s, in); stepSammy(L, s, P, in); }   // one attempt: stops at the first lost life
     return s;
 }
 
@@ -57,9 +80,126 @@ int selftest(const std::string& dir) {
     Level drop, hard, boost, hills, maze, rotor;
     check(readLevel(dir + "/001 The Drop.q3l", drop) && readLevel(dir + "/002 The Drop - Hard.q3l", hard) && readLevel(dir + "/003 Boost Gap.q3l", boost) &&
           readLevel(dir + "/004 Hills.q3l", hills) && readLevel(dir + "/005 Pad Maze.q3l", maze) && readLevel(dir + "/006 Up and Over.q3l", rotor), "sample levels load");
+    // Up the Ladder: roll to the ladder, climb it with W (Sammy's climbing states 20-26), then the exit on the top floor
+    {   Level lad; check(readLevel(dir + "/013 Up the Ladder.q3l", lad) && lad.ladders.size() == 1 && lad.ladders[0].top == 1 && lad.ladders[0].bot == 0, "a ladder joins its two floors");
+        Sammy s = newSammy(lad); bool climbed = false;
+        for (int f = 0; f < 4000 && !s.won && s.lives == 3; f++) {
+            Input in;
+            if (s.st >= 20 && s.st <= 26) { in.up = true; climbed = true; }
+            else if (s.r.b > 300) {                                // on the bottom floor: over to the ladder, then up
+                float cx = (s.r.l + s.r.r) / 2.0f, lx = lad.ladders[0].x + 9;
+                if (std::fabs(cx - lx) < 7 && (s.st == 0 || s.st == 13)) in.up = true; else if (cx < lx) in.right = true; else in.left = true;
+            }
+            exitSeek(lad, s, in); stepSammy(lad, s, P, in);
+        }
+        check(climbed && s.won, "Up the Ladder: climbs the ladder and leaves by the exit"); }
+
+    // Going Up: rides a lift across a gap, then a wide one up to the exit ledge (lifts: CODE 3 $19BC)
+    {   Level up; check(readLevel(dir + "/014 Going Up.q3l", up) && up.lifts.size() == 2, "the lift sample loads");
+        { Level c; c.load(up.save()); check(c.save() == up.save() && c.lifts.size() == 2 && !c.lifts[1].horiz && c.lifts[1].wide && c.lifts[1].hi == 386, "lifts save and load"); }
+        Sammy s = newSammy(up); bool rodeA = false, rodeB = false, go = false, wasLift = false;
+        for (int f = 0; f < 8000 && !s.won && s.lives == 3 && s.lifts.size() == 2; f++) {
+            Input in; in.aim = 9;
+            const LiftRT &a = s.lifts[0], &b = s.lifts[1]; float cx = (s.r.l + s.r.r) / 2.0f;
+            bool stand = s.st == 0 || s.st == 13;
+            // the player: on a floor, wait for the lift to come close, then roll onto it and let go; on a lift, wait
+            // for the far end, then roll off
+            if (s.onLift && s.plat == 0) { rodeA = true; if (!go) go = a.r.r >= 352 && a.speed > 0 && stand; else if (s.r.l > a.r.r + 2) go = false; }
+            else if (s.onLift && s.plat == 1) { rodeB = true; if (!go) go = b.r.t <= 140 && b.speed < 0 && stand; }
+            else if (s.onPlat && s.pk == PK_FLOOR && s.plat == 0) { if (cx < 85) in.right = true; else if (!go) go = a.r.l <= 106 && a.speed > 0 && stand; }
+            else if (s.onPlat && s.pk == PK_FLOOR && s.plat == 1) { if (cx < 400 && !rodeB) in.right = true; else if (!go) go = b.r.t >= 366 && stand; }
+            if (go) in.right = true;
+            if (go && ((s.onLift && !wasLift) || (!s.onLift && wasLift && s.onPlat))) go = false;   // arrived: let go
+            wasLift = s.onLift;
+            exitSeek(up, s, in); stepSammy(up, s, P, in);
+        }
+        check(rodeA && rodeB && s.won, "Going Up: rides one lift across and another up, then leaves by the exit"); }
+
+    // The Code: press the lock's buttons in the right order (Sammy rolls to each and presses Q); the pillar goes, he leaves
+    {   Level cl; check(readLevel(dir + "/015 The Code.q3l", cl) && cl.lock.on && cl.walls.size() == 1, "the code lock sample loads");
+        auto run = [&](bool right, Sammy& s) {
+            s = newSammy(cl); settle(cl, s, P);
+            std::vector<int> code = s.lockCode; if (!right) { code = s.lockCode; code[0] = code[0] == 1 ? 2 : 1; }
+            size_t k = 0; int wait = 0;
+            for (int f = 0; f < 4000 && !s.won && s.lives == 3 && !s.dead; f++) {
+                Input in; in.aim = 9;
+                if (k < code.size()) {
+                    QR btn = s.lockBtns[code[k] - 1]; float tx = (btn.l + btn.r) / 2.0f, cx = (s.r.l + s.r.r) / 2.0f;
+                    if (s.lockT != 0 || s.st == 60) wait = 1;
+                    else if (wait) { wait = 0; k++; }
+                    else if (s.st == 0 || s.st == 13 || s.st == 5 || s.st == 6) {
+                        float d = tx - cx; bool still = s.st == 0 || s.st == 13;
+                        bool over = s.r.l + 5 < btn.r && s.r.r - 5 > btn.l;     // his reach (as keyExtra tests it) over the button
+                        if (still && over) in.rotorHeld = true;
+                        else if (still || (s.st == 5 && (s.sub < 5 || std::fabs(d) > 12))) { in.right = d > 0; in.left = d < 0; }
+                    }
+                }
+                if (k >= code.size() && s.lockT == 0) exitSeek(cl, s, in);
+                stepSammy(cl, s, P, in);
+            }
+        };
+        Sammy a; run(true, a); check(a.won && !a.walls[0].on, "The Code: the right code takes the pillar away, and he leaves by the exit");
+        Sammy b; run(false, b); check(!b.won && b.walls[0].on && b.lockOn && b.lockIn.empty(), "The Code: a wrong code leaves the pillar, and the lock starts again"); }
+
+    // a bar: jumping with the arm up (Q) catches it; he moves along it hanging; Space drops him
+    {   Level bl; bl.load("quagmire3-level 1\nstart 60 300\nfloor 20,310 400,310\nbar 30 300 245\n"); bl.build();
+        Sammy s = newSammy(bl); settle(bl, s, P); bool hung = false; int x0 = 0, moved = 0;
+        for (int f = 0; f < 600; f++) {
+            Input in; in.aim = 9;
+            if (!hung && (s.st == 0 || s.st == 13)) in.jumpHeld = in.jumpPressed = true;
+            if (!hung && (s.st == 7 || s.st == 11)) in.rotorHeld = true;
+            if (s.onBar && !hung) { hung = true; x0 = s.r.l; }
+            if (hung && f < 400) in.right = true;
+            if (hung && s.onBar) moved = s.r.l - x0;
+            if (f > 420 && f < 430 && s.onBar) in.jumpHeld = in.jumpPressed = true;
+            stepSammy(bl, s, P, in);
+        }
+        check(hung && moved > 40 && !s.onBar && std::abs(s.r.b - 310) <= 1, "a bar: caught with the arm up, travelled along (" + std::to_string(moved) + " px), let go onto the floor"); }
+
+    // Hang On: jump at the pit with the arm up, along the bar, drop, out by the exit
+    {   Level hl; check(readLevel(dir + "/016 Hang On.q3l", hl) && hl.bars.size() == 1, "the bar sample loads");
+        Sammy s = newSammy(hl); settle(hl, s, P); bool hung = false;
+        for (int f = 0; f < 3000 && !s.won && s.lives == 3; f++) {
+            Input in; in.aim = 9; int cx = (s.r.l + s.r.r) / 2;
+            if (s.onBar) { hung = true; if (cx < 432) in.right = true; else in.jumpHeld = in.jumpPressed = true; }
+            else if (!hung) {
+                in.right = true;
+                if (s.st == 5 && s.sub >= 5 && cx >= 222) in.jumpHeld = in.jumpPressed = true;
+                if ((s.st == 11 || s.st == 7) && cx > 200) in.rotorHeld = true;
+            }
+            exitSeek(hl, s, in); stepSammy(hl, s, P, in);
+        }
+        check(hung && s.won, "Hang On: along the bar over the pit, out by the exit"); }
+
+    // a trapdoor opens when Sammy rolls onto it, and he drops through
+    {   Level tl; tl.load("quagmire3-level 1\nstart 40 300\nfloor 20,300 300,300 trap=120\nfloor 20,400 300,400\n"); tl.build();
+        Sammy s = newSammy(tl); settle(tl, s, P);
+        for (int f = 0; f < 400; f++) { Input in; in.aim = 9; in.right = s.r.l < 200; stepSammy(tl, s, P, in); }
+        check(s.trapOpen.size() == 2 && s.trapOpen[0].size() == 1 && s.trapOpen[0][0] && std::abs(s.r.b - 400) <= 1, "a trapdoor drops open under Sammy and he falls to the floor below"); }
+
+    // a wall stops him rolling into it
+    {   Level wl; wl.load("quagmire3-level 1\nstart 40 300\nfloor 20,300 400,300\nwall 200 200 300 pillar\n"); wl.build();
+        Sammy s = newSammy(wl); settle(wl, s, P);
+        for (int f = 0; f < 300; f++) { Input in; in.aim = 9; in.right = true; stepSammy(wl, s, P, in); }
+        check(s.r.r <= 205 && s.r.r > 180, "a wall stops Sammy (his right edge " + std::to_string(s.r.r) + ")"); }
+
+    // a lift turns round at its limits, and carries Sammy standing on it
+    {   Level l1; l1.floors.push_back(Floor{}); l1.floors[0].pts = {{20, 300}, {120, 300}};
+        Lift d; d.x = 200; d.y = 200; d.horiz = true; d.speed = 2; d.lo = 150; d.hi = 300; l1.lifts.push_back(d); l1.start = {60, 290}; l1.build();
+        Sammy s = newSammy(l1); int turns = 0, sp = s.lifts[0].speed; short minL = 999, maxR = -999;
+        for (int i = 0; i < 400; i++) { liftTick(s); if (s.lifts[0].speed != sp) { turns++; sp = s.lifts[0].speed; } minL = std::min(minL, s.lifts[0].r.l); maxR = std::max(maxR, s.lifts[0].r.r); }
+        check(turns >= 4 && minL >= 148 && minL <= 152 && maxR >= 300 && maxR <= 302, "a lift goes to and fro between its limits");
+        Sammy t = newSammy(l1); t.r = mkRect(s.lifts[0].r.l + 8, s.lifts[0].r.t - 44, s.lifts[0].r.l + 20, s.lifts[0].r.t); t.st = 0; t.lifts = s.lifts;
+        liftTick(t);
+        int x0 = t.r.l, lx0 = t.lifts[0].r.l; Input none;
+        check(t.onLift && t.r.b == t.lifts[0].r.t, "standing over a lift puts Sammy on it");
+        Sammy u = t; for (int i = 0; i < 40; i++) stepSammy(l1, u, P, none);
+        check(u.onLift && u.r.b == u.lifts[0].r.t && std::abs((u.r.l - u.lifts[0].r.l) - (x0 - lx0)) <= 1, "a lift going across carries him with it"); }
 
     // save and load give the same level back
-    { Level b; b.load(drop.save()); check(b.save() == drop.save() && b.floors.size() == 2 && b.floors[1].goal, "level file save/load round trip"); }
+    { Level b; b.load(drop.save()); check(b.save() == drop.save() && b.floors.size() == 2 && b.hasExit() && b.exit.x == drop.exit.x, "level file save/load round trip"); }
+    { Level o; o.load("quagmire3-level 1\nstart 40 300\nfloor 20,310 300,310\nfloor goal 400,310 600,310\n");
+      check(o.hasExit() && o.exit.x == 500 && std::fabs(o.exit.y - 310) < 0.5f && !o.floors[1].goal, "an older file's goal floor becomes an exit teleporter"); }
 
     // Sammy's rolling hop on the flat, recorded in the original: the box's left edge goes 115 -> 171 (56 px), up to 19 px high
     { Level f; f.load("quagmire3-level 1\nstart 40 330\nfloor 20,330 600,330\n");
@@ -69,9 +209,12 @@ int selftest(const std::string& dir) {
       check(x1 - x0 == 56 && top == 19, "rolling hop " + std::to_string(x1 - x0) + " px long, " + std::to_string(top) + " px high (Sammy: 56, 19)"); }
 
     // The Drop: a jump on the edge at speed reaches the goal (a 6-frame window; the hard version 2), no jump falls short
-    { auto w = jumpWindow(drop, P); std::string t; for (int v : w) t += std::to_string(v) + " ";
-      check(w.size() == 6, "The Drop jump window " + std::to_string(w.size()) + " frames [ " + t + "] (wanted 6)"); }
-    { auto w = jumpWindow(hard, P); check(w.size() == 2, "The Drop: Hard jump window " + std::to_string(w.size()) + " frames (wanted 2)"); }
+    // (with the optional 3-frame jump grace from the settings file; Sammy itself has none, which is the default)
+    check(Params().coyote == 0, "no jump grace by default, as in Sammy");
+    { Params G = P; G.coyote = 3; auto w = jumpWindow(drop, G); std::string t; for (int v : w) t += std::to_string(v) + " ";
+      check(w.size() == 6, "The Drop jump window with grace " + std::to_string(w.size()) + " frames [ " + t + "] (wanted 6)"); }
+    { Params G = P; G.coyote = 3; auto w = jumpWindow(hard, G); check(w.size() == 2, "The Drop: Hard jump window with grace " + std::to_string(w.size()) + " frames (wanted 2)"); }
+    { auto w = jumpWindow(drop, P); check(w.size() == 2, "The Drop jump window without grace " + std::to_string(w.size()) + " frames (wanted 2)"); }
     { Sammy s = play(drop, P, [](const Sammy&, int, Input& in) { in.right = true; }); check(s.lives < 3, "The Drop without a jump falls short (loses a life)"); }
 
     // Boost Gap: needs the boost
@@ -81,20 +224,31 @@ int selftest(const std::string& dir) {
 
     // Hills: rolling right reaches the goal; speed goes above base downhill and below base uphill
     { float mx = 0, mn = 99; Sammy s = newSammy(hills);
-      for (int f = 0; f < 1500 && !s.won && s.lives == 3; f++) { Input in; in.right = true; stepSammy(hills, s, P, in); if (s.mode == Sammy::GROUND && f > 30) { mx = std::max(mx, s.sp); mn = std::min(mn, s.sp); } }
+      for (int f = 0; f < 1500 && !s.won && s.lives == 3; f++) { Input in; in.right = true; exitSeek(hills, s, in); stepSammy(hills, s, P, in); if (s.mode == Sammy::GROUND && f > 30) { mx = std::max(mx, s.sp); mn = std::min(mn, s.sp); } }
       char b[96]; snprintf(b, sizeof b, "Hills: speed ranged %.1f to %.1f px/frame (base 2), goal reached", mn, mx);
       check(s.won && mx > 2.5f && mn < 1.5f, b); }
 
-    // Pad Maze: rolling right through the pads, jumping the trap pad, reaches the goal; not jumping it drops Sammy in the pit
+    // Pad Maze: through teleporter pairs 1-4 (stand under each dome, press Q) to the exit; pair 5 is a trap over the pit
     { int tele = 0;
-      auto run = [&](bool jumpTrap) { tele = 0; Sammy s = newSammy(maze);
-        for (int f = 0; f < 2000 && !s.won && s.lives == 3; f++) { Input in; in.right = true;
-          if (jumpTrap && s.mode == Sammy::GROUND && std::fabs(s.y - 250) < 2 && s.x > 82 && s.x < 92) in.jumpPressed = true;
-          stepSammy(maze, s, P, in); if (s.events & EV_TELEPORT) tele++; }
+      auto run = [&](bool trap) { tele = 0;
+        Plan p = [&](const Sammy& s, int, Input& in) {
+            in.right = true;
+            if (s.st != 0 && s.st != 13 && s.st != 5 && s.st != 6) return;
+            float cx = (s.r.l + s.r.r) / 2.0f;
+            for (size_t q = 0; q < maze.pads.size(); q += 2) {            // each pair is listed entrance first
+                const Pad& pd = maze.pads[q];
+                if ((pd.pair == 5) != trap || std::fabs(s.r.b - pd.p.y) > 1 || std::fabs(cx - (pd.p.x - 1.5f)) > 14) continue;
+                QR b = teleporterBox(maze, pd.p); bool under = s.r.l + 5 < b.r && s.r.r - 5 > b.l;
+                in.right = !under && cx < pd.p.x; in.left = !under && cx > pd.p.x;
+                if (under && (s.st == 0 || s.st == 13)) in.rotorHeld = true;
+            }
+        };
+        Sammy s = newSammy(maze);
+        for (int f = 0; f < 4000 && !s.won && s.lives == 3; f++) { Input in; p(s, f, in); exitSeek(maze, s, in); stepSammy(maze, s, P, in); if (s.events & EV_TELEPORT) tele++; }
         return s; };
-      Sammy a = run(true); int ta = tele; Sammy b = run(false);
-      check(a.won && ta == 4, "Pad Maze: through 4 pads to the goal (" + std::to_string(ta) + " teleports)");
-      check(b.lives < 3, "Pad Maze: rolling onto the trap pad drops Sammy in the pit (loses a life)"); }
+      Sammy a = run(false); int ta = tele; Sammy b = run(true);
+      check(a.won && ta == 4, "Pad Maze: through 4 teleporters to the exit (" + std::to_string(ta) + " teleports)");
+      check(b.lives < 3, "Pad Maze: the trap teleporter drops Sammy in the pit (loses a life)"); }
 
     // Up and Over: fuel, rotor on, climb, fly right, press down onto the high goal; without fuel the rotor won't start
     { Plan plan = [](const Sammy& s, int, Input& in) {
@@ -153,12 +307,14 @@ int selftest(const std::string& dir) {
             "spikes kill Sammy: he falls apart, then is back at the start appearing, with 10 rocks (" + std::to_string(lostAt - deadAt) + " frames)");
       Level k; k.load("quagmire3-level 1\nstart 100 350\nfloor 20,350 620,350\nenemy 3 200 323 left 1 45\n");
       Sammy u = newSammy(k); settle(k, u, P);
+      for (int i = 0; i < 30; i++) { Input in; stepSammy(k, u, P, in); }   // (his arm starts aimed high, as in Sammy: let it come level)
       Input fire; fire.firePressed = true; fire.aim = 9; stepSammy(k, u, P, fire);
       int stunFrames = 0; int bx = u.foes[0].r.l; bool hit = false;
       for (int i = 0; i < 400; i++) { Input in; stepSammy(k, u, P, in); if (u.foes[0].w6 >= 500) { stunFrames++; hit = true; if (u.foes[0].r.l != bx) hit = false; } bx = u.foes[0].r.l; }
       check(hit && stunFrames == kStunFrames && u.score == 100, "a rock stuns the red bird for 142 frames (100 points)");
       Level m; m.load("quagmire3-level 1\nstart 100 350\nfloor 20,350 620,350\n");
       Sammy v = newSammy(m); settle(m, v, P);
+      for (int i = 0; i < 30; i++) { Input in; stepSammy(m, v, P, in); }
       stepSammy(m, v, P, fire); float lowest = 0; for (int i = 0; i < 80; i++) { Input in; stepSammy(m, v, P, in); for (auto& r : v.shots) lowest = std::max(lowest, r.y); }
       check(lowest > 360, "rocks fly through floors, as in Sammy"); }
 

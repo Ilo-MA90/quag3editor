@@ -55,8 +55,8 @@ void Look::background(int n) {
 // Sammy's thin platform: six rows of pixels - black, white, black, two of colour, black - under the walking surface.
 // Quagmire 3 floors can slope and curve, so the band follows the floor pixel by pixel.
 void Look::floor(const Floor& f) {
-    static const SDL_Color red{221, 0, 0, 255}, green{0, 187, 0, 255};
-    const SDL_Color c = f.goal ? green : red;
+    static const SDL_Color red{221, 0, 0, 255};
+    const SDL_Color c = red;
     const SDL_Color rows[6] = {{0, 0, 0, 255}, {255, 255, 255, 255}, {0, 0, 0, 255}, c, c, {0, 0, 0, 255}};
     for (int row = 0; row < 6; row++) {
         SDL_SetRenderDrawColor(r, rows[row].r, rows[row].g, rows[row].b, 255);
@@ -67,6 +67,104 @@ void Look::floor(const Floor& f) {
             SDL_RenderDrawLine(r, (int)std::floor(sg.x1) + ox, (int)std::floor(sg.y1) + oy, (int)std::floor(sg.x2) + ox, (int)std::floor(sg.y2) + oy);
         }
     }
+}
+
+// A ladder as Sammy draws it: 18 px wide, two rails (black, white, black) and grey rungs repeating every 4 rows,
+// counted up from its bottom floor; each 4th row is a black line right across. The floors are drawn over its ends.
+void Look::ladder(const Ladder& d) {
+    int x = (int)std::lround(d.x), t = (int)std::lround(d.yTop), b = (int)std::lround(d.yBot);
+    if (b <= t) return;
+    auto fill = [&](int r8, int g8, int b8, int l, int tt, int w, int h) { SDL_SetRenderDrawColor(r, r8, g8, b8, 255); SDL_Rect q{l, tt, w, h}; SDL_RenderFillRect(r, &q); };
+    for (int y = t; y < b; y++) {
+        int k = (((y - b) % 4) + 4) % 4;
+        if (k == 3) fill(0, 0, 0, x, y, 18, 1);
+        else { int c = k == 0 ? 0x44 : k == 1 ? 0x77 : 0xaa; fill(c, c, c, x + 4, y, 10, 1); }
+    }
+    fill(0, 0, 0, x + 1, t, 1, b - t); fill(255, 255, 255, x + 2, t, 1, b - t); fill(0, 0, 0, x + 3, t, 1, b - t);
+    fill(0, 0, 0, x + 14, t, 1, b - t); fill(255, 255, 255, x + 15, t, 1, b - t); fill(0, 0, 0, x + 16, t, 1, b - t);
+}
+
+static int tilesSheet(const Look& k, int n) { char nm[8]; snprintf(nm, sizeof nm, "tiles%d", std::max(1, std::min(5, n))); return k.sheet(nm); }
+
+// A lift: Sammy copies it from the level's platform tile set (CODE 3 $1960): a 31 x 6 bar, or the 62 x 6 wide one.
+void Look::lift(const QR& at, bool wide, int tiles, Uint8 a) {
+    int s = tilesSheet(*this, tiles); if (s < 0) return;
+    piece(s, wide ? mkRect(0, 33, 62, 39) : mkRect(19, 24, 50, 30), at, a);
+}
+
+// A floor in Sammy's tiles (CODE 2 $476C): 8 px deep under its top; a 29 px left end, 29 px middle pieces repeated (the
+// last one cut short), a 29 px right end. Rocks pass through floors of the first column of tiles; the second column is
+// the solid kind. Quagmire 3 floors can slope, so each column of the pattern goes under the floor where it is; on a flat
+// floor that is exactly Sammy's picture. Open trapdoors leave a 30 px gap (from 6 px left of the hole).
+void Look::floorTiles(const Floor& f, int tiles, const std::vector<std::pair<float, bool>>* traps, Uint8 a) {
+    int sh = tilesSheet(*this, tiles); if (sh < 0 || !tex[sh] || f.pts.size() < 2) return;
+    float fl = f.pts[0].x, fr = fl; for (auto& p : f.pts) { fl = std::min(fl, p.x); fr = std::max(fr, p.x); }
+    int l = (int)std::lround(fl), rr = (int)std::lround(fr), W = rr - l, sx0 = f.style == 0 ? 29 : 0;
+    SDL_SetTextureAlphaMod(tex[sh], a);
+    for (int c = 0; c < W; c++) {
+        int x = l + c; float y;
+        if (!floorYAt(f, x + 0.5f, y) && !floorYAt(f, (float)x, y)) continue;
+        bool hole = false;
+        if (traps) for (auto& t : *traps) if (t.second && x >= (int)std::lround(t.first) - 6 && x < (int)std::lround(t.first) + 24) hole = true;
+        if (hole) continue;
+        int sx, sy;
+        if (c >= W - 29) { sx = sx0 + (c - (W - 29)); sy = 8; } else if (c < 29) { sx = sx0 + c; sy = 0; } else { sx = sx0 + (c - 29) % 29; sy = 16; }
+        SDL_Rect s{sx, sy, 1, 8}, d{x, (int)std::floor(y), 1, 8};
+        SDL_RenderCopy(r, tex[sh], &s, &d);
+    }
+    SDL_SetTextureAlphaMod(tex[sh], 255);
+}
+
+// A wall (CODE 2 $4A88): 8 px wide, from the platform tile set: a 29 px top, 29 px middle pieces, a 29 px bottom.
+// A pillar uses the first set of pieces, a rail the second.
+void Look::wall(const Wall& w, int tiles, Uint8 a) {
+    int sh = tilesSheet(*this, tiles); if (sh < 0) return;
+    int x = (int)std::lround(w.x), t = (int)std::lround(w.top), b = (int)std::lround(w.bot), s0 = w.style ? 58 : 82;
+    if (b <= t) return;
+    piece(sh, mkRect(s0, 0, s0 + 8, 29), mkRect(x, t, x + 8, t + 29), a);
+    piece(sh, mkRect(s0 + 16, 0, s0 + 24, 29), mkRect(x, b - 29, x + 8, b), a);
+    int n = (b - 29 - (t + 29)) / 29;
+    for (int k = 1; k <= n; k++) piece(sh, mkRect(s0 + 8, 0, s0 + 16, 29), mkRect(x, t + 29 * k, x + 8, t + 29 + 29 * k), a);
+    int rest = (b - 29) - (t + 29 + 29 * std::max(0, n));
+    if (n >= 0 && rest > 0) piece(sh, mkRect(s0 + 8, 0, s0 + 16, rest), mkRect(x, b - 29 - rest, x + 8, b - 29), a);
+}
+
+// A bar (CODE 2 $4D6E): three lines - black, red, black - with the top of Sammy's arm picture shrunk onto each end.
+void Look::bar(const Bar& b, Uint8 a) {
+    int l = (int)std::lround(b.l), rr = (int)std::lround(b.r), y = (int)std::lround(b.y);
+    const SDL_Color c[3] = {{0, 0, 0, 255}, {221, 8, 6, 255}, {0, 0, 0, 255}};
+    for (int k = 0; k < 3; k++) { SDL_SetRenderDrawColor(r, c[k].r, c[k].g, c[k].b, a); SDL_RenderDrawLine(r, l, y + k, rr, y + k); }
+    int s = sheet("arm");
+    piece(s, mkRect(0, 0, 5, 6), mkRect(l, y, l + 3, y + 3), a);
+    piece(s, mkRect(0, 0, 5, 6), mkRect(rr - 2, y, rr + 1, y + 3), a);
+}
+
+// A sign (Sammy's info terminal, CODE 2 $437E): a little 8 x 9 terminal, blue, red or green, 44 px above its floor
+void Look::sign(const Sign& g, Uint8 a) {
+    int t = std::max(1, std::min(3, g.type)), x = (int)std::lround(g.x), y = (int)std::lround(g.y);
+    piece(MISC, mkRect(28 + 9 * (t - 1), 55, 36 + 9 * (t - 1), 64), mkRect(x, y - 44, x + 8, y - 35), a);
+}
+
+// The code lock's buttons (CODE 2 $4228): 11 x 12, 14 px apart, 64 px above the floor; each in its colour, grey while
+// pressed, all red-barred after a wrong code
+void Look::lockButtons(const Lock& k, const Sammy* s, Uint8 a) {
+    int sh = sheet("lock"); if (sh < 0 || !k.on) return;
+    for (size_t i = 0; i < k.colours.size() && i < 5; i++) {
+        int c = std::max(1, std::min(5, k.colours[i]));
+        if (s && i < s->lockLook.size()) { int lk = s->lockLook[i]; if (lk == 1) c = 5; else if (lk == 3) c = 6; }
+        QR b = lockButton(k, (int)i);
+        piece(sh, mkRect(0, (c - 1) * 13, 11, (c - 1) * 13 + 12), b, a);
+    }
+}
+
+// Sammy's arm, up to catch a bar (CODE 3 $1366): the arm picture, up to 11 px of it, above his head on the side he faces
+void Look::arm(const Sammy& s) {
+    if (!s.armUp || s.st == 30 || s.r.l > 480) return;
+    int len = s.armT >= 20 ? s.armT - 20 : s.armT; len = std::min(11, len); if (len <= 0) return;
+    int dl, dr; sammyNarrowing(s, dl, dr); int nl = s.r.l + dl, nr = s.r.r + dr, nt = s.r.t;
+    QR d = s.face == 0 ? mkRect(nl + 3, nt - len, nl + 9, nt) : mkRect(nr - 9, nt - len, nr - 3, nt);
+    if (s.st == 40 || s.st == 41) { int k = s.face == 0 ? 1 : -1; d.l += k; d.r += k; }
+    piece(sheet("arm"), mkRect(0, 0, 5, len), d);
 }
 
 float Look::floorTop(const Level& L, float x, float y, float reach) {
@@ -82,17 +180,13 @@ float Look::floorTop(const Level& L, float x, float y, float reach) {
 
 // Teleporter domes hang 52 px above the floor, as Sammy's do (the robot appears below the start dome).
 void Look::startDome(const Level& L) {
-    float fy = floorTop(L, L.start.x, L.start.y, 400);
-    blit(MISC, 30, 0, 27, 18, L.start.x - 13.5f, fy - 52 - 18);
+    QR b = teleporterBox(L, L.start); blit(MISC, 30, 0, 27, 18, b.l, b.t);
 }
-void Look::goalDomes(const Level& L) {
-    for (auto& f : L.floors) if (f.goal && f.pts.size() >= 2) {
-        float x = (f.pts.front().x + f.pts.back().x) / 2;
-        float fy = floorTop(L, x, std::min(f.pts.front().y, f.pts.back().y) - 2, 400);
-        blit(MISC, 0, 46, 27, 18, x - 13.5f, fy - 52 - 18);
-    }
+void Look::exitDome(const Level& L) {
+    if (!L.hasExit()) return;
+    QR b = teleporterBox(L, L.exit); blit(MISC, 0, 46, 27, 18, b.l, b.t);
 }
-void Look::pad(const Pad& p) { blit(PAD, 0, 0, 42, 12, p.p.x - 21, p.p.y - 12); }
+void Look::pad(const Level& L, const Pad& p) { QR b = teleporterBox(L, p.p); blit(MISC, 0, 46, 27, 18, b.l, b.t); }
 
 void Look::item(const Item& it, Uint8 a) {
     if (it.type == ITEM_FUEL) blit(ITEMS, 0, 64, 11, 9, it.p.x - 5.5f, it.p.y - 4.5f, false, a);   // Sammy's fuel can
@@ -214,7 +308,9 @@ void Look::enemyIcon(int type, float x, float y, float w, float h) {
     SDL_FRect dst{x + (w - in->fw * k) / 2, y + (h - in->fh * k) / 2, in->fw * k, in->fh * k};
     SDL_RenderCopyF(r, tex[sh], &src, &dst);
 }
-void Look::rocks(const Sammy& s) { for (auto& sh : s.shots) blit(MISC, 0, 0, 4, 4, sh.x - 2, sh.y - 2); }
+void Look::rocks(const Sammy& s) {                               // a rock, or the pieces of one breaking up (CODE 3 $1EF2)
+    for (auto& sh : s.shots) { if (!sh.on) continue; QR f = sh.fr.r > sh.fr.l ? sh.fr : mkRect(0, 0, 4, 4); piece(MISC, f, sh.r); }
+}
 
 // Sammy's status bar at y 396: health (red, x 75-139), gas (green from x 153, 1 px per 10 gas), lives, rocks (10 dots).
 void Look::hud(const Sammy* s) {

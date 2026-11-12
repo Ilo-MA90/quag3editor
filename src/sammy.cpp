@@ -51,6 +51,10 @@ static bool floorY(const Floor& F, float x, int& y) {          // the floor's to
     return got;
 }
 static int cxOf(const QR& r) { return (r.l + r.r) / 2; }
+static bool floorOK(const Level& L, const Sammy& s) { return s.onPlat && s.pk == PK_FLOOR && s.plat >= 0 && s.plat < (int)L.floors.size(); }
+static const LiftRT* liftOf(const Sammy& s) { return s.plat >= 0 && s.plat < (int)s.lifts.size() && s.lifts[s.plat].on ? &s.lifts[s.plat] : nullptr; }
+// CODE 1 $659E: the flags for what he stands on follow 'kind' (1 a platform, 4 a lift)
+static void applyKind(Sammy& s) { s.onPlat = s.kind == 1; s.onLift = s.kind == 4; }
 static bool platY(const Level& L, int f, int x, int& y) {     // surface of floor f under x, x kept on the floor
     if (f < 0 || f >= (int)L.floors.size()) return false;
     int l, r; if (!floorSpan(L.floors[f], l, r)) return false;
@@ -70,61 +74,178 @@ static QR narrowed(const Sammy& s, QR q) {
 
 void sammyNarrowing(const Sammy& s, int& dl, int& dr) { QR z = mkRect(0, 0, 0, 0), n = narrowed(s, z); dl = n.l; dr = n.r; }
 
-// CODE 2 $624C: has Sammy rolled off the end of his platform? (never while the rotor is up)
-static bool offEdge(const Level& L, const Sammy& s) {
-    if (s.rotor) return false;
-    if (!s.onPlat || s.plat < 0) return true;
-    int l, r, y; if (!floorSpan(L.floors[s.plat], l, r) || !platY(L, s.plat, cxOf(s.r), y)) return true;
-    QR band = mkRect(l, y, r, y + 5), feet = mkRect(s.r.l + 2, s.r.b - 8, s.r.r - 2, s.r.b + 2);
-    if (sect(band, feet)) return false;
-    // Quagmire 3: on a slope the floor under his wheel may sit a little lower or higher; he follows it unless it
-    // falls away faster than he can (steeper than about 55 degrees for his speed). Flat floors never get here.
-    int cx = cxOf(s.r);
-    if (cx >= l && cx <= r) { int drop = y - s.r.b, can = (int)std::ceil(4 * s.mult * 1.5f) + 2; if (drop >= -8 && drop <= can) return false; }
-    return true;
-}
-
-// CODE 2 $6480: has Sammy, coming down, crossed the top of a platform? Lands on it.
-static bool landed(const Level& L, Sammy& s) {
-    QR feet = narrowed(s, mkRect(s.r.l + 2, s.r.b - 8, s.r.r - 2, s.r.b));
-    int best = -1, by = 0;
-    for (size_t i = 0; i < L.floors.size(); i++) {               // every platform in turn: the last one crossed wins
-        int l, r, y; if (!floorSpan(L.floors[i], l, r)) continue;
-        if (!(feet.r > l && feet.l < r)) continue;
-        if (!floorY(L.floors[i], (float)std::max(l, std::min(r, cxOf(s.r))), y)) continue;
-        if (s.pr.b < y && s.r.b >= y) { best = (int)i; by = y; }
+// CODE 2 $5C70: a trapdoor in floor f under this box? Anything touching one opens it (for good); then it is a hole
+static bool trapCheck(Sammy& s, int f, QR rr) {
+    if (f < 0 || f >= (int)s.trapX.size()) return false;
+    QR a = rr.b - rr.t - 6 > 0 ? mkRect(rr.l + 2, rr.b - 8, rr.r - 2, rr.b + 2) : rr;
+    bool found = false;
+    for (size_t k = 0; k < s.trapX[f].size() && !found; k++) {
+        int x = (int)std::lround(s.trapX[f][k]); if (x == 0) continue;
+        int y = (int)std::lround(s.trapY[f][k]);
+        if (!sect(mkRect(x, y, x + 18, y + 11), a)) continue;
+        if (!s.trapOpen[f][k]) { s.trapOpen[f][k] = true; s.sounds.push_back(408); }
+        found = true;
     }
-    if (best < 0) return false;
-    s.onPlat = true; s.plat = best;
-    s.r.b = (short)by; s.r.t = (short)(by - 44);
-    return true;
+    return found;
+}
+bool sammyTrap(Sammy& s, int f, QR r) { return trapCheck(s, f, r); }
+
+// CODE 2 $624C: has Sammy rolled off the end of what he stands on? (never while the rotor is up). Hanging from a
+// bar, he lets go of it when his hand passes its end (and the original then answers with whatever was left on the
+// stack: 0, "not off", from the call just before)
+static bool offEdge(const Level& L, Sammy& s) {
+    if (s.rotor) return false;
+    if (s.onBar) {
+        QR n = narrowed(s, s.r);
+        QR hand = s.face == 0 ? mkRect(n.l + 3, n.t - 11, n.l + 9, n.t) : mkRect(n.r - 9, n.t - 11, n.r - 3, n.t);
+        if (s.plat >= 0 && s.plat < (int)s.bars.size()) {
+            const Bar& b = s.bars[s.plat];
+            if (hand.l > (int)std::lround(b.r) || hand.r < (int)std::lround(b.l)) s.onBar = false;
+        }
+        bool junk = s.stackJunk; s.stackJunk = false;              // (just after the jump routine was called from the roll,
+        return junk;                                               //  that stack byte is part of an address: "off")
+    }
+    QR feet = mkRect(s.r.l + 2, s.r.b - 8, s.r.r - 2, s.r.b + 2);
+    bool off;
+    if (s.onPlat && !s.onWall) {
+        if (!floorOK(L, s)) off = true;
+        else {
+            int l, r, y; if (!floorSpan(L.floors[s.plat], l, r) || !platY(L, s.plat, cxOf(s.r), y)) off = true;
+            else {
+                QR band = mkRect(l, y, r, y + 5);
+                if (sect(band, feet)) off = false;
+                else {
+                    // Quagmire 3: on a slope the floor under his wheel may sit a little lower or higher; he follows it unless it
+                    // falls away faster than he can (steeper than about 55 degrees for his speed). Flat floors never get here.
+                    int cx = cxOf(s.r); off = true;
+                    if (cx >= l && cx <= r) { int drop = y - s.r.b, can = (int)std::ceil(4 * s.mult * 1.5f) + 2; if (drop >= -8 && drop <= can) off = false; }
+                }
+                if (!off) { QR f1 = s.r; int d = s.face == 0 ? -1 : 1; f1.l += d; f1.r += d; off = trapCheck(s, s.plat, f1) && s.onPlat; }
+            }
+        }
+    } else if (s.onWall) {
+        if (s.plat < 0 || s.plat >= (int)s.walls.size()) off = true;
+        else { const WallRT& w = s.walls[s.plat]; off = !sect(mkRect(w.x, w.top, w.x + 10, w.top + 5), feet);
+               if (!off) { QR f1 = s.r; int d = s.face == 0 ? -1 : 1; f1.l += d; f1.r += d; off = trapCheck(s, s.plat, f1) && s.onPlat; } }
+    } else if (s.onLift) {
+        const LiftRT* d = liftOf(s); if (!d) return true;
+        off = !sect(mkRect(d->r.l, d->r.t, d->r.r, d->r.t + 4), feet);
+    } else off = true;
+    if (off) s.onWall = false;
+    return off;
 }
 
-// CODE 2 $6018: flying up with the rotor, his head can't pass up through a platform (12 px thick)
+// CODE 2 $6480: has Sammy, coming down, landed on something? With his arm up, his hand catches a bar first; then the
+// platforms (the last one crossed wins, unless it is a trapdoor there), the tops of walls, and lifts
+static bool landed(const Level& L, Sammy& s) {
+    bool got = false, grab = false;
+    if (s.armT > 5 && s.armUp && !s.onBar && s.armT < 20) {
+        for (size_t i = 0; i < s.bars.size(); i++) {
+            const Bar& b = s.bars[i]; int bl = (int)std::lround(b.l), br = (int)std::lround(b.r), by = (int)std::lround(b.y);
+            int hand = s.r.t - s.armT + 4, was = s.pr.t - s.armT + 4;
+            if (s.r.l > bl && s.r.r < br && was <= by && hand >= by) {
+                grab = true; s.onBar = true; s.sounds.push_back(455);
+                int h = s.r.b - s.r.t; s.r.t = (short)(by + 6); s.r.b = (short)(s.r.t + h);
+                s.armT = 11; s.plat = (int)i; s.pk = PK_BAR; got = true;
+            }
+        }
+    }
+    if (!got) {
+        QR feet = narrowed(s, mkRect(s.r.l + 2, s.r.b - 8, s.r.r - 2, s.r.b));
+        for (size_t i = 0; i < L.floors.size(); i++) {               // every platform in turn: the last one crossed wins
+            int l, r, y; if (!floorSpan(L.floors[i], l, r)) continue;
+            if (!(feet.r > l && feet.l < r)) continue;
+            if (!floorY(L.floors[i], (float)std::max(l, std::min(r, cxOf(s.r))), y)) continue;
+            if (!(s.pr.b < y && s.r.b >= y)) continue;
+            if (trapCheck(s, (int)i, s.r)) continue;                 // a trapdoor there: it opens under him
+            s.onPlat = true; s.onWall = false; got = true; s.plat = (int)i; s.pk = PK_FLOOR;
+            s.r.b = (short)y; s.r.t = (short)(y - 44);
+        }
+    }
+    if (!got) {                                                    // the top of a wall
+        for (size_t i = 0; i < s.walls.size(); i++) {
+            const WallRT& w = s.walls[i]; if (!w.on) continue;
+            QR feet = narrowed(s, mkRect(s.r.l + 2, s.r.b - 8, s.r.r - 2, s.r.b));
+            if (!(feet.r > w.x && feet.l < w.x + 10 && s.pr.b < w.top && s.r.b >= w.top)) continue;
+            if (trapCheck(s, (int)i, s.r)) continue;                 // (the original looks for a trapdoor in the platform with the wall's number)
+            s.onWall = true; got = true; s.plat = (int)i; s.pk = PK_WALL;
+            s.r.b = w.top; s.r.t = (short)(w.top - 44);
+            for (auto& f : s.foes) if (f.on && f.type == 17 && f.wC == (int)i + 1) f.st = 500;   // a gas thief's nest is there
+        }
+    }
+    if (!got) {
+        // no platform: a lift? (its top where it will be after this tick's move, for one going across; his feet unnarrowed)
+        for (size_t i = 0; i < s.lifts.size(); i++) {
+            const LiftRT& d = s.lifts[i]; if (!d.on) continue;
+            QR t4 = mkRect(d.r.l, d.r.t, d.r.r, d.r.t + 4);
+            if (d.horiz) {
+                t4.l += d.speed; t4.r += d.speed;
+                if (d.speed > 0) { t4.l += 1; t4.r -= d.speed; } else { t4.l -= d.speed; t4.r -= 1; }
+            }
+            QR f = mkRect(s.r.l + 2, s.r.b - 8, s.r.r - 2, s.r.b);
+            if (f.r > t4.l && f.l < t4.r && s.pr.b - 1 < t4.t && s.r.b + 1 >= t4.t) {
+                got = true; s.plat = (int)i; s.pk = PK_LIFT;
+                s.r.b = d.r.t; s.r.t = (short)(s.r.b - 44);
+                s.onLift = true; applyKind(s);                           // (the flags then follow 'kind', as in Sammy)
+                if (d.horiz) { s.r.l += d.speed; s.r.r += d.speed; } else { s.r.t += d.speed; s.r.b += d.speed; }
+            }
+        }
+    }
+    if (!grab && got && s.armT < 20) s.armT += 20;                  // landed: the arm comes down
+    return got;
+}
+
+// CODE 2 $6018: flying up with the rotor, his head can't pass up through a platform (12 px thick, unless there is an
+// open trapdoor), the bottom of a wall, or a lift (5 px under it counts)
 static void rotorCeiling(const Level& L, Sammy& s) {
     for (size_t i = 0; i < L.floors.size(); i++) {
         int l, r, y; if (!floorSpan(L.floors[i], l, r) || !floorY(L.floors[i], (float)std::max(l, std::min(r, cxOf(s.r))), y)) continue;
         QR h = narrowed(s, mkRect(s.r.l, s.r.t, s.r.r, s.r.t + 8));
-        if (h.r > l && h.l < r && s.pr.t > y + 12 && s.r.t <= y + 12) { s.r.t += 1; s.r.b += 1; }
+        if (h.r > l && h.l < r && s.pr.t > y + 12 && s.r.t <= y + 12) {
+            if (trapCheck(s, (int)i, mkRect(h.l, h.t - 7, h.r, h.b - 7))) continue;
+            s.r.t += 1; s.r.b += 1;
+        }
+    }
+    for (auto& w : s.walls) {
+        if (!w.on) continue;
+        QR h = narrowed(s, mkRect(s.r.l, s.r.t, s.r.r, s.r.t + 8)); int lb = w.bot + 2;
+        if (h.r > w.x && h.l < w.x + 10 && s.pr.t > lb && s.r.t <= lb) { s.r.t += 1; s.r.b += 1; }
+    }
+    for (auto& d : s.lifts) {
+        if (!d.on) continue;
+        QR h = narrowed(s, mkRect(s.r.l, s.r.t, s.r.r, s.r.t + 8)); int lb = d.r.b + 5;
+        if (h.r >= d.r.l && h.l <= d.r.r && s.pr.t >= lb && s.r.t <= lb) { int ht = s.r.b - s.r.t; s.r.t = (short)(lb + 1); s.r.b = (short)(s.r.t + ht); }
     }
 }
-// CODE 2 $5E9C: sinking with the rotor, he stops on top of a platform (the rotor stays up)
+// CODE 2 $5E9C: sinking with the rotor, he stops on top of a platform (not over an open trapdoor) or a wall
 static void rotorFloor(const Level& L, Sammy& s) {
     for (size_t i = 0; i < L.floors.size(); i++) {
         int l, r, y; if (!floorSpan(L.floors[i], l, r) || !floorY(L.floors[i], (float)std::max(l, std::min(r, cxOf(s.r))), y)) continue;
         QR f = narrowed(s, mkRect(s.r.l, s.r.b - 8, s.r.r, s.r.b));
-        if (f.r > l && f.l < r && s.pr.b < y + 1 && s.r.b >= y + 1) { int h = s.r.b - s.r.t; s.r.b = (short)y; s.r.t = (short)(y - h); }
+        if (f.r > l && f.l < r && s.pr.b < y + 1 && s.r.b >= y + 1) {
+            if (trapCheck(s, (int)i, f)) continue;
+            int h = s.r.b - s.r.t; s.r.b = (short)y; s.r.t = (short)(y - h);
+        }
+    }
+    for (auto& w : s.walls) {
+        if (!w.on) continue;
+        QR f = narrowed(s, mkRect(s.r.l, s.r.b - 8, s.r.r, s.r.b));
+        if (f.r > w.x && f.l < w.x + 10 && s.pr.b < w.top + 1 && s.r.b >= w.top + 1) { int h = s.r.b - s.r.t; s.r.b = w.top; s.r.t = (short)(w.top - h); }
     }
 }
 
 // Quagmire 3: on a sloping floor Sammy's wheel follows the surface. A step up of more than 8 px (or, when he
 // moves faster, steeper than about 45 degrees) is a wall.
 static bool followFloor(const Level& L, Sammy& s, int moved = 0) {
-    if (!s.onPlat || s.rotor || s.plat < 0) return true;
+    if (!floorOK(L, s) || s.rotor) return true;
+    {   bool flat = true; const auto& pts = L.floors[s.plat].pts;       // a flat floor is Sammy's own platform: his own
+        for (auto& p : pts) if (std::fabs(p.y - pts[0].y) > 0.01f) flat = false;   // code alone keeps him on it
+        if (flat) return true; }
     int l, r, y; if (!floorSpan(L.floors[s.plat], l, r)) return true;
     int cx = cxOf(s.r);
     if (cx < l || cx > r || !floorY(L.floors[s.plat], (float)cx, y)) return true;
     if (y < s.r.b - std::max(8, std::abs(moved) + 2)) return false;
+    if (y - s.r.b > (int)std::ceil(4 * s.mult * 1.5f) + 2) return true;   // (the floor falls away: the edge check drops him)
     int h = s.r.b - s.r.t; s.r.b = (short)y; s.r.t = (short)(y - h);
     return true;
 }
@@ -138,7 +259,7 @@ static bool rampLanding(const Level& L, Sammy& s, const Params& P) {
     return true;
 }
 static float slopeAt(const Level& L, const Sammy& s) {         // downhill amount in the direction Sammy faces (+ down, - up)
-    if (!s.onPlat || s.plat < 0) return 0;
+    if (!floorOK(L, s)) return 0;
     float x = (float)cxOf(s.r);
     { int l, r; if (floorSpan(L.floors[s.plat], l, r)) x = std::max((float)l + 0.5f, std::min((float)r - 0.5f, x)); }   // past an end: the end's slope
     for (auto& g : L.floors[s.plat].segs) {
@@ -182,8 +303,10 @@ static int launchJt(const Level& L, const Sammy& s) {
 static void startJump(const Level& L, Sammy& s) { s.st = 11; s.sub = 1; s.jumped = true; s.jumpJt = std::min(1, launchJt(L, s) - 6); }
 static void keyJump(const Level& L, Sammy& s, const Params& P) {                // CODE 2 $7034
     if (s.rotor) return;
-    if (s.st == 0) { s.st = 7; s.sub = 1; return; }
-    if (s.st == 5 && !offEdge(L, s)) {
+    if (s.st == 0) { s.st = 7; s.sub = 1; s.onBar = false; return; }   // (jumping from a bar lets go of it)
+    bool off = offEdge(L, s);                                     // (Sammy always does the edge check here, whatever the state:
+    if (s.st == 5 && !off) {                                      //  it is how he notices he has left a wall's top in the air)
+        if (s.sub > 4 && s.onBar) s.onBar = false;
         if (s.sub > 4) startJump(L, s); else s.jumpBuf = true;
         return;
     }
@@ -192,10 +315,64 @@ static void keyJump(const Level& L, Sammy& s, const Params& P) {                
     if (grace > 0 && s.edgeT <= grace && (s.st == 6 || (s.st == 11 && s.launched))) { s.launched = false; startJump(L, s); }
 }
 static void keyLeftRight(Sammy& s, int want) {                    // CODE 2 $6E58 (left) / $6EEA (right)
-    if (!s.onPlat && !s.rotor) return;                           // Sammy needs to be standing (or flying with the rotor)
+    if (!s.onPlat && !s.onLift && !s.rotor) return;              // Sammy needs to be standing (or flying with the rotor)
+    if (s.st == 21) {                                             // on a ladder: he lets go that way (and drops)
+        s.st = 24; s.dieFlag = true;
+        if (want < 0 && s.face != 0) s.face = 0; else if (want > 0 && s.face != 1) s.face = 1;
+        return;
+    }
     if (s.st != 0) return;
     if ((want < 0 && s.face == 1) || (want > 0 && s.face == 0)) { s.held = true; s.st = want < 0 ? 3 : 4; s.sub = 1; }
     else { s.st = 5; s.sub = 1; s.held = true; }
+}
+
+// ---------- ladders ----------
+// CODE 2 $692A: can Sammy climb up a ladder here? Standing (or aiming) close by, he is first lined up on it (kept only
+// with 'snap'); then the middle of him must be over the ladder's middle, with his feet below its top floor
+static bool climbUpCheck(const Level& L, Sammy& s, bool snap) {
+    bool found = false;
+    for (size_t i = 0; i < L.ladders.size() && !found; i++) {
+        const Ladder& d = L.ladders[i]; if (d.top < 0 || d.bot < 0) continue;
+        int x = (int)std::lround(d.x), ty = ladderTopY(L, d), by = ladderBotY(L, d);
+        short l0 = s.r.l, r0 = s.r.r;
+        QR me = s.r;
+        if (s.st == 0) {                                          // (his arm's reach counts, by the aim)
+            int b = s.aim, w = (b >= 4 && b <= 7) || (b >= 12 && b <= 14) ? 3 : (b >= 8 && b <= 11) ? 5 : 0;
+            if (s.face == 0) me.l -= w; else me.r += w;
+        }
+        if (sect(mkRect(x, ty, x + 18, by), me) && (s.st == 0 || s.st == 13)) { int w = s.r.r - s.r.l; s.r.l = x + 3; s.r.r = s.r.l + w; }
+        QR mid = mkRect(s.r.l + 2, s.r.t, s.r.r - 2, s.r.b); if (s.st != 0) { mid.l -= 2; mid.r += 2; }
+        if (sect(mid, mkRect(x + 9, ty, x + 10, by)) && s.r.b > ty) { s.jt = (int)i + 1; found = true; }   // (Sammy's ladder number, 1 up)
+        if (!snap) { s.r.l = l0; s.r.r = r0; }
+    }
+    return found;
+}
+// CODE 2 $6B36: can Sammy climb down a ladder here? Standing at its top he is lined up on it; then the middle of him
+// must be over its middle, with his feet above its bottom floor
+static bool climbDownCheck(const Level& L, Sammy& s) {
+    bool found = false;
+    for (size_t i = 0; i < L.ladders.size() && !found; i++) {
+        const Ladder& d = L.ladders[i]; if (d.top < 0 || d.bot < 0) continue;
+        int x = (int)std::lround(d.x), ty = ladderTopY(L, d), by = ladderBotY(L, d);
+        if (sect(mkRect(x, ty - 10, x + 18, ty), s.r) && s.st == 0) { int w = s.r.r - s.r.l; s.r.l = x + 3; s.r.r = s.r.l + w; }
+        QR mid = mkRect(s.r.l + 3, s.r.t, s.r.r - 3, s.r.b); if (s.st != 0) { mid.l -= 2; mid.r += 2; }
+        if (sect(mid, mkRect(x + 9, ty - 2, x + 10, by)) && s.r.b < by) { s.jt = (int)i + 1; found = true; }   // (its middle, top to bottom)
+    }
+    return found;
+}
+static const Ladder* ladderOf(const Level& L, int i) { return i >= 0 && i < (int)L.ladders.size() ? &L.ladders[i] : nullptr; }
+// CODE 6 $3FF8: off the end of the ladder, onto its floor
+static void ladderOff(const Level& L, Sammy& s) {
+    int h = s.r.b - s.r.t; const Ladder* d = ladderOf(L, s.plat);
+    if (d) {
+        int ty = ladderTopY(L, *d), by = ladderBotY(L, *d);
+        if (s.r.b < ty) { s.r.b = (short)ty; s.r.t = (short)(ty - h); }
+        else if (s.r.b > by) { s.r.b = (short)by; s.r.t = (short)(by - h); }
+        if (s.st == 22) { s.plat = d->top; s.pk = PK_FLOOR; }
+        if (s.st == 23) { s.plat = d->bot; s.pk = PK_FLOOR; }
+    }
+    SFR(s, 1, 207, 4, 218, 48, 0, 0, 0, 0);
+    s.st = 26; s.held = true; s.onPlat = true;
 }
 static void keyRelease(Sammy& s) {                                // CODE 2 $6CEE / $6D1C
     s.held = false;
@@ -207,6 +384,11 @@ static int aimGroup(int band) { return band <= 3 ? 1 : band <= 7 ? 2 : band <= 1
 
 // ---------- the state machine (CODE 6 $41FC) ----------
 static void states(const Level& L, Sammy& s, const Params& P) {
+    if ((s.st == 1 || s.st == 55) && s.sub == 2) s.sounds.push_back(398);   // the teleporter's beam (CODE 6 $41F8 -> CODE 3 $D0E)
+    if (s.onLift) if (const LiftRT* d = liftOf(s)) {             // riding a lift: across, he moves with it; up and down,
+        if (d->horiz) { s.r.l += d->speed; s.r.r += d->speed; }  // his feet go 1 px into its top (not with the rotor up)
+        else if (!s.rotor) { int h = s.r.b - s.r.t; s.r.b = (short)(d->r.t + 1); s.r.t = (short)(s.r.b - h); }
+    }
     if (s.st == 0 && s.ammo > 0) { s.st = 12; s.sub = 1; }       // CODE 2 $7A28: standing with rocks, Sammy raises his arm
     static const short throwX[5][7] = {{151, 163, 175, 163, 151, 139, 11}, {339, 355, 371, 355, 339, 323, 15},
                                        {205, 223, 241, 223, 205, 187, 17}, {275, 291, 307, 291, 275, 259, 15}, {103, 115, 127, 115, 103, 91, 11}};
@@ -214,6 +396,7 @@ static void states(const Level& L, Sammy& s, const Params& P) {
     const int g = aimGroup(s.aim) - 1;
     switch (s.st) {
     case 0:                                                       // standing (no rocks): looks round now and then
+        s.jumpBuf = false;                                        // (CODE 6 $4F68)
         switch (s.sub) {
         case 1: SFR(s, 2, kStand, 0, 0, 0, 0); break;
         case 2: SFR(s, 3, 0, 49, 12, 93, 0, 0, 0, 0); break;
@@ -235,6 +418,106 @@ static void states(const Level& L, Sammy& s, const Params& P) {
         if (s.sub == 44) { s.st = 0; s.sub = 1; }
         break;
     }
+    case 20: case 25:                                             // turning to get on a ladder (CODE 6 $54AE)
+        switch (s.sub) {
+        case 1: {
+            s.plat = s.jt - 1; s.pk = PK_LADDER; int w = s.r.r - s.r.l; s.jt = w;
+            if (const Ladder* d = ladderOf(L, s.plat)) { s.r.l = (short)(std::lround(d->x) + 3); s.r.r = (short)(s.r.l + w); }
+            SFR(s, 2, 0, 4, 11, 48, 0, 0, -1, 0); break;
+        }
+        case 2: SFR(s, 3, 12, 4, 22, 48, 0, 0, -1, 0); break;
+        case 3: SFR(s, 4, 23, 4, 34, 48, 0, 0, 1, 0); break;
+        case 4: SFR(s, 1, 207, 4, 218, 48, 0, 0, 0, 0); s.st = !s.held ? 24 : s.st == 20 ? 22 : 23; break;
+        default: SFR(s, 1, kStand, 0, 0, 0, 0); s.st = 0; break;
+        }
+        break;
+    case 21:                                                      // on a ladder, still (CODE 6 $5178)
+        SFR(s, 1, 207, 4, 218, 48, 0, 0, 0, 0);
+        if (s.dieFlag) s.st = 24;
+        break;
+    case 26:                                                      // at the end of the ladder (CODE 6 $51AA)
+        SFR(s, 1, 207, 4, 218, 48, 0, 0, 0, 0); s.st = 24;
+        break;
+    case 22: case 23: {                                           // climbing up / down: 16 px a climb (CODE 6 $51D4)
+        const int dir = s.st == 22 ? -1 : 1;
+        switch (s.sub) {
+        case 1: SFR(s, 2, 219, 4, 230, 47, 0, 1, 0, 0); if (!s.held) s.st = 21; break;
+        case 2: SFR(s, 3, 231, 4, 242, 46, 0, 1, 0, 0); break;
+        case 3: SFR(s, 4, 243, 4, 254, 44, 0, 2, 0, 0); break;
+        case 4: SFR(s, 5, 231, 4, 242, 46, 0, -2, 0, 0); break;
+        case 5: SFR(s, 6, 219, 4, 230, 47, 0, -1, 0, 0); break;
+        case 6: SFR(s, 7, 207, 4, 218, 48, 0, -1, 0, 0); s.r.t += 4 * dir; s.r.b += 4 * dir; break;
+        case 7: case 8: case 9: case 10: case 11: case 12:
+            SFR(s, s.sub + 1, 207, 4, 218, 48, 0, 0, 0, 0); s.r.t += 2 * dir; s.r.b += 2 * dir; break;
+        case 13: {
+            bool up = climbUpCheck(L, s, true), down = climbDownCheck(L, s);   // (both always worked out)
+            if ((s.st == 22 && up) || (s.st == 23 && down && !s.dieFlag)) SFR(s, 1, 207, 4, 218, 48, 0, 0, 0, 0);
+            else ladderOff(L, s);
+            if (s.dieFlag) { SFR(s, 1, 207, 4, 218, 48, 0, 0, 0, 0); s.st = 26; }
+            break;
+        }
+        default: SFR(s, 1, kStand, 0, 0, 0, 0); s.st = 0; break;
+        }
+        if (s.st == 22 || s.st == 23) {                           // past either end: off the ladder
+            if (const Ladder* d = ladderOf(L, s.plat)) {
+                if (s.r.b < ladderTopY(L, *d)) ladderOff(L, s);
+                else if (s.r.b > ladderBotY(L, *d)) ladderOff(L, s);
+            }
+        }
+        break;
+    }
+    case 24:                                                      // turning away from the ladder (CODE 6 $55E4)
+        switch (s.sub) {
+        case 1: SFR(s, 2, 23, 4, 34, 48, 0, 0, 0, 0); break;
+        case 2: SFR(s, 3, 12, 4, 22, 48, 0, 0, -1, 0); break;
+        case 3: SFR(s, 4, 0, 4, 11, 48, 0, 0, 1, 0); break;
+        case 4: SFR(s, 1, kStand, 0, 0, 1, 0); s.st = s.dieFlag ? 10 : 0; break;
+        default: SFR(s, 1, kStand, 0, 0, 0, 0); s.st = 0; break;
+        }
+        break;
+    case 80:                                                      // reading a sign: turns to face it (CODE 6 $429C)
+        switch (s.sub) {
+        case 1: SFR(s, 2, 0, 4, 11, 48, 0, 0, -1, 0); break;
+        case 2: SFR(s, 3, 12, 4, 22, 48, 0, 0, -1, 0); break;
+        case 3: SFR(s, 4, 23, 4, 34, 48, 0, 0, 1, 0); break;
+        case 4: SFR(s, 5, 23, 4, 34, 48, 0, 0, 0, 0); s.signNow = s.signIdx; break;   // (CODE 7 $3784: the message, after his move; the game waits)
+        case 5: SFR(s, 6, 12, 4, 22, 48, 0, 0, -1, 0); break;
+        case 6: SFR(s, 7, 0, 4, 11, 48, 0, 0, 1, 0); break;
+        case 7: SFR(s, 1, 78, 49, 90, 93, 0, 0, 1, 0); s.st = 0; break;
+        default: SFR(s, 1, kStand, 0, 0, 0, 0); s.st = 0; break;
+        }
+        break;
+    case 50: case 60:                                             // reaching up to the teleporter (CODE 6 $43D4)
+        switch (s.sub) {
+        case 1: SFR(s, 2, 139, 49, 150, 93, 0, 0, -1, 0); break;
+        case 2: SFR(s, 3, 345, 0, 356, 44, 0, 0, 0, 0); break;
+        case 3: SFR(s, 4, 356, 0, 367, 45, 0, -1, 0, 0); break;
+        case 4: SFR(s, 5, 367, 0, 378, 48, 0, -3, 0, 0); break;
+        case 5: SFR(s, 6, 386, 0, 397, 51, 0, -3, 0, 0); break;
+        case 6: SFR(s, 7, 386, 52, 397, 106, 0, -3, 0, 0); break;
+        case 7: SFR(s, 8, 386, 52, 397, 106, 0, 0, 0, 0); break;
+        case 8: SFR(s, 9, 386, 52, 397, 106, 0, 0, 0, 0); break;
+        case 9: SFR(s, 10, 386, 0, 397, 51, 0, 3, 0, 0); break;
+        case 10: SFR(s, 11, 367, 0, 378, 48, 0, 3, 0, 0); break;
+        case 11: SFR(s, 12, 356, 0, 367, 45, 0, 3, 0, 0); break;
+        case 12: SFR(s, 13, 345, 0, 356, 44, 0, 1, 0, 0); break;
+        case 13: SFR(s, 14, 139, 49, 150, 93, 0, 0, 0, 0); break;
+        case 14: SFR(s, 1, kStand, 0, 0, 1, 0); s.st = s.st == 50 ? 55 : 0; break;
+        default: SFR(s, 1, kStand, 0, 0, 0, 0); s.st = 0; break;
+        }
+        break;
+    case 55:                                                      // beaming away, head first (CODE 6 $5760)
+        // which teleporter is jt's: the down key here can find a ladder and put its number there instead (Sammy
+        // does that too). Number 1 is the start, where there's no way in: he just stands, then gives up
+        if (s.jt == 1) { SFR(s, s.sub + 1, kStand, 0, 0, 0, 0); if (s.sub == 45) s.st = 0; break; }
+        if (s.jt >= 2 && s.jt - 2 < (int)s.teleporters.size()) s.termIdx = s.jt - 2;
+        if (s.sub < 44) SFR(s, s.sub + 1, 78, s.sub + 49, 90, 93, 0, 1, 0, 0);
+        else {
+            if (s.sub != 50 && s.sub != 51) s.sub++;
+            s.fr = mkRect(0, 0, 0, 0); s.r = mkRect(s.r.l, s.r.t, s.r.l, s.r.t);
+        }
+        if (s.sub == 50) { s.teleportNow = true; s.sounds.push_back(450); }   // gone: off to where it leads
+        break;
     case 30:                                                      // dying (CODE 6 $4D5E): falls apart, then a life is lost
         switch (s.sub) {
         case 1: SFR(s, 2, 255, 0, 267, 46, 0, -2, 0, 0); break;
@@ -279,21 +562,26 @@ static void states(const Level& L, Sammy& s, const Params& P) {
     case 5: {                                                     // rolling
         int d;
         switch (s.sub) {
-        case 1: SFR(s, 2, 35, 4, 46, 48, 0, 0, -1, 0); break;
-        case 2: SFR(s, 3, 47, 4, 59, 48, -1, 0, 0, 0); break;
-        case 3: SFR(s, 4, 96, 4, 113, 48, -4, 0, 1, 0); break;
-        case 4: SFR(s, 5, 78, 4, 95, 48, 2, 0, 2, 0); break;
+        case 1: s.sounds.push_back(428 | kSndIfNoPri3); SFR(s, 2, 35, 4, 46, 48, 0, 0, -1, 0); break;   // (the rolling sound,
+        case 2: SFR(s, 3, 47, 4, 59, 48, -1, 0, 0, 0); break;                                            //  unless a priority-3
+        case 3: SFR(s, 4, 96, 4, 113, 48, -4, 0, 1, 0); break;                                           //  sound is playing)
+        case 4: s.sounds.push_back(428 | kSndIfNoPri3); SFR(s, 5, 78, 4, 95, 48, 2, 0, 2, 0); break;
         case 5: updateSpeed(L, s, P); d = rollStep(s); SFR(s, 6, 60, 4, 77, 48, d, 0, d, 0);
-                if (s.jumpBuf) { s.jumpBuf = false; if (s.kJump) keyJump(L, s, P); }   // (only if the key is still down)
+                if (s.jumpBuf) { s.jumpBuf = false; if (s.kJump) keyJump(L, s, P); s.stackJunk = true; }   // (only if the key is still down)
                 break;
-        case 6: updateSpeed(L, s, P); d = rollStep(s); SFR(s, 7, 60, 4, 77, 48, d, 0, d, 0); break;
-        case 7: updateSpeed(L, s, P); d = rollStep(s); SFR(s, 8, 78, 4, 95, 48, d, 0, d, 0); break;
-        case 8: updateSpeed(L, s, P); d = rollStep(s); SFR(s, 6, 96, 4, 113, 48, d, 0, d, 0); break;
+        case 6: updateSpeed(L, s, P); d = rollStep(s); s.sounds.push_back(428 | kSndIfNoPri3); SFR(s, 7, 60, 4, 77, 48, d, 0, d, 0); break;
+        case 7: updateSpeed(L, s, P); d = rollStep(s); s.sounds.push_back(428 | kSndIfNoPri3); SFR(s, 8, 78, 4, 95, 48, d, 0, d, 0); break;
+        case 8: updateSpeed(L, s, P); d = rollStep(s); s.sounds.push_back(428 | kSndIfNoPri3); SFR(s, 6, 96, 4, 113, 48, d, 0, d, 0); break;
         default: SFR(s, 1, kStand, 0, 0, 0, 0); s.st = 0; break;
         }
-        if (s.st == 11) break;                                    // (a buffered jump took off)
+        if (s.st == 11) {                                         // a buffered jump took off: the end of the roll still
+            if (offEdge(L, s) || s.dieFlag) s.st = 6;             // runs, as in Sammy (about to die: he stops instead)
+            s.stackJunk = false;
+            if (!s.kLeft && !s.kRight) keyRelease(s);
+            break;
+        }
         {
-            bool edge = offEdge(L, s);
+            bool edge = offEdge(L, s); s.stackJunk = false;
             if (edge) s.edgeT = 0;
             if (edge && s.st == 5 && s.mult > 1.05f) {           // Quagmire 3: fast enough to fly off the end
                 // leaves the floor at its angle: a ramp's lip throws him up, a level end sends him straight on
@@ -326,7 +614,7 @@ static void states(const Level& L, Sammy& s, const Params& P) {
             if (landed(L, s)) { s.sub = 11; s.jt = rampLanding(L, s, P) ? 0 : s.lastDy; }
             if (s.r.t > kLevelH) { s.sub = 3; s.st = 10; s.sounds.push_back(413); }
         } else if (s.sub == 11) {
-            if (s.jt > 12) s.health -= 6 * s.jt;
+            if (s.jt > 12 && !s.onBar) s.health -= 6 * s.jt;      // (no harm catching a bar)
             SFR(s, 16, 114, 4, 126, 47, 0, 1, 0, 0);
         } else if (s.sub == 16) { s.st = 0; SFR(s, 1, kStand, 0, -1, 0, 0); s.held = false; }
         else { SFR(s, 1, kStand, 0, 0, 0, 0); s.st = 0; }
@@ -356,7 +644,7 @@ static void states(const Level& L, Sammy& s, const Params& P) {
             s.jt++; s.lastDy = s.r.b - s.pr.b;
             if (landed(L, s)) {
                 s.sub = 11; s.launched = false;
-                if (!rampLanding(L, s, P) && s.jt - 6 > 21) s.health -= (s.jt - 6) * 3;
+                if (!rampLanding(L, s, P) && s.jt - 6 > 21 && !s.onBar) s.health -= (s.jt - 6) * 3;
             }
             if (s.r.t > kLevelH) { s.sub = 3; s.st = 10; s.sounds.push_back(413); }
         } else if (s.sub == 11) SFR(s, 16, 153, 4, 170, 47, 3, 1, 3, 0);
@@ -364,6 +652,8 @@ static void states(const Level& L, Sammy& s, const Params& P) {
             if (s.held) { SFR(s, 10, 60, 4, 77, 48, 4, -1, 4, 0); s.sub = 6; s.st = 5; s.jumpBuf = false; }
             else { SFR(s, 16, 60, 4, 77, 48, 4, -1, 4, 0); s.st = 6; }
         } else { SFR(s, 1, kStand, 0, 0, 0, 0); s.st = 0; }
+        if (s.sub > 10 && s.onLift && s.sub <= 16) SFR(s, s.sub, s.fr, -2, 0, -2, 0);   // landing on a lift: 2 px less slide
+        s.sounds.push_back(428 | kSndIfNoPri3);                   // (the wheel keeps its rolling sound going, CODE 6 $6C06)
         break;
     case 12: {                                                    // raising the arm to aim
         static const short dr[5] = {-1, 3, 5, 3, -1};
@@ -377,7 +667,7 @@ static void states(const Level& L, Sammy& s, const Params& P) {
         if (s.sub == 4) s.sounds.push_back(427);
         if (s.sub == 7) {
             s.sub = 1; s.st = 13;
-            s.throwNow = true;                                   // CODE 2 $755E: the rock leaves his hand
+            s.throwNow = true; s.thrown = newRock(s);            // CODE 2 $755E: the rock leaves his hand
             if (s.ammo <= 1) s.st = 15;                          // (the rock is counted off when it is thrown)
         }
         break;
@@ -430,6 +720,12 @@ static void states(const Level& L, Sammy& s, const Params& P) {
 
 // ---------- the rotor (CODE 3 $1136 and the keys): unfolds from standing, flies Sammy, uses gas ----------
 static void rotorTick(Sammy& s) {
+    if (s.invinc) {                                               // invincible: counts down (not while he uses a teleporter)
+        if (s.st != 50 && s.st != 60 && s.st != 55) s.invT--;
+        if (s.invT < 50 && (s.invT + 5) % 16 == 0) s.sounds.push_back(434);
+        if (s.invT >= 1000) s.invT -= 1000;
+        if (s.invT <= 0) { s.invinc = false; s.invT = -5; }
+    }
     if (s.rotor) {
         s.rsub = s.rsub >= 29 ? 20 : s.rsub + 1;                 // the blades: pictures 20..29 round and round
         if (s.rsub == 25) { s.gas -= 2; s.sounds.push_back(460); }
@@ -441,23 +737,105 @@ static void rotorTick(Sammy& s) {
             s.st = 10; s.sub = 1;
         }
     } else if (s.runfold) {                                      // unfolding (1..7) or folding (17..10)
+        if (s.rsub == 1) s.sounds.push_back(447);                // (their sounds, CODE 3 $180C)
+        if (s.rsub == 16) s.sounds.push_back(439);
         if (s.rsub < 10) s.rsub++; else s.rsub--;
         if (s.rsub == 7) { s.rotor = true; s.rsub = 20; s.events |= EV_ROTOR_ON; }
         else if (s.rsub == 10) { s.runfold = false; s.rsub = 0; }
     }
 }
 static void keyExtra(Sammy& s) {                                  // CODE 2 $7126 (the "extra" key, Q)
-    if (s.st != 0) return;
+    bool done = false;
+    QR zone = mkRect(s.r.l + 5, s.r.b - 60, s.r.r - 5, s.r.b);      // (over his head)
+    // the code lock: standing in front of one of its buttons, he presses it
+    if (s.lockOn && !s.rotor && s.health > 0 && s.st == 0 && s.plat == s.lockFloor && s.onPlat && s.lockT == 0) {
+        for (size_t k = 0; k < s.lockBtns.size() && !done; k++) {
+            if (!sect(zone, s.lockBtns[k])) continue;
+            s.st = 60; s.sub = 1; int w = s.r.r - s.r.l; s.lockBtn = (int)k + 1; s.lockT = 1;
+            if (s.face == 1) { s.r.l = s.lockBtns[k].l; s.r.r = (short)(s.r.l + w); } else { s.r.r = s.lockBtns[k].r; s.r.l = (short)(s.r.r - w); }
+            done = true;
+        }
+    }
+    // under a teleporter's dome (not with the rotor out): use it
+    if (!s.rotor && s.health > 0 && s.st == 0) {
+        for (size_t i = 0; i < s.teleporters.size(); i++)
+            if (!done && s.teleporters[i].r > s.teleporters[i].l && sect(s.teleporters[i], zone)) { s.st = 50; s.sub = 1; s.termIdx = (int)i; s.jt = (int)i + 2; done = true; }   // (jt: Sammy's teleporter number; 1 is the start)
+    }
+    // next to a sign: read it
+    if (!done && !s.rotor && s.health > 0 && s.st == 0) {
+        for (size_t i = 0; i < s.signs.size() && !done; i++) {
+            if (s.plat != s.signFloor[i]) continue;
+            if (!sect(narrowed(s, s.r), s.signs[i])) continue;
+            s.st = 80; s.sub = 1; s.signIdx = (int)i; done = true;
+        }
+    }
+    // in the air (falling, or jumping): the arm goes up, to catch a bar
+    if (!done && s.health > 0 && ((s.sub == 2 && s.st == 10) || (s.sub == 10 && s.st == 11) || (s.sub == 10 && s.st == 7)) && !s.armUp && !s.onBar) {
+        s.armT = 1; s.armR = mkRect(s.r.l, s.r.t - 5, s.r.r, s.r.t); done = true; s.armUp = true;
+    }
+    // hanging from a bar: let go (he drops)
+    if (!done && s.health > 0 && s.st == 0 && s.onBar) {
+        s.onBar = false; if (s.armT < 20) s.armT += 20;
+        s.st = 7; s.sub = 10; s.jt = 9; done = true; s.sounds.push_back(455);
+    }
     // standing over an item: bend down and pick it up
-    if (s.health > 0) {
-        QR zone = mkRect(s.r.l + 5, s.r.b - 60, s.r.r - 5, s.r.b);
-        for (size_t i = 0; i < s.pickable.size(); i++)
-            if (s.pickable[i].r > s.pickable[i].l && sect(s.pickable[i], zone)) { s.st = 45; s.sub = 1; s.pickItem = (int)i; return; }
+    if (!done && s.st == 0) {
+        for (size_t i = 0; i < s.pickable.size() && !done; i++)
+            if (s.pickable[i].r > s.pickable[i].l && sect(s.pickable[i], zone)) { s.st = 45; s.sub = 1; s.pickItem = (int)i; done = true; }
     }
     // the rotor: unfold it (with more than 6 gas), or fold it away
-    if (!s.runfold && s.gas > 6) { s.runfold = true; s.rotor = false; s.rsub = 1; s.rst = 2; return; }
-    if (s.runfold && s.rotor) { s.rst = 10; return; }
-    if (!s.runfold) { s.st = 46; s.sub = 1; }                    // no gas: a shrug
+    if (!done && s.st == 0) {
+        if (!s.runfold && s.gas > 6) { s.runfold = true; s.rotor = false; s.rsub = 1; s.rst = 2; done = true; }
+        else if (s.runfold && s.rotor) { s.rst = 10; done = true; }
+    }
+    if (!done && !s.onBar && !s.runfold && s.st == 0) { s.st = 46; s.sub = 1; }   // nothing to do: a shrug
+}
+
+// CODE 6 $4102, after the state machine: the arm (up for 11 ticks at most; once he has landed it comes down over 11
+// ticks), and hanging from a bar his head stays 5 px under it
+static void armAndBar(Sammy& s) {
+    if (s.lifeLost) return;                                       // (Sammy loses the life inside his state machine, which puts the arm down first)
+    if (!s.onBar && s.armUp) {
+        if (s.armT >= 20) { s.armT--; if (s.armT == 20) { s.armUp = false; s.pr.t -= 1; } }
+        else { s.armT++; if (s.armT > 11) s.armT = 11; }
+    } else if (s.onBar && s.plat >= 0 && s.plat < (int)s.bars.size()) {
+        int h = s.r.b - s.r.t; s.r.t = (short)(std::lround(s.bars[s.plat].y) + 5); s.r.b = (short)(s.r.t + h);
+    }
+}
+
+// CODE 6 $6FA6 (with $6EEE): he can't pass through a wall (pushed out to the nearer side; not while setting off on a
+// roll); flying with the rotor, nor through the ends of platforms, the edges of trapdoors, or the ends of lifts
+static void pushOut(Sammy& s, QR box) {
+    QR n = narrowed(s, s.r);
+    if (!sect(n, box)) return;
+    int sh = n.r > box.r ? box.r - n.l : n.l < box.l ? box.l - n.r : 0;
+    s.r.l += sh; s.r.r += sh;
+}
+static void sidePush(const Level& L, Sammy& s) {
+    for (auto& w : s.walls) {
+        if (!w.on) continue;
+        QR n = narrowed(s, s.r), box = mkRect(w.x, w.top, w.x + 8, w.bot);
+        if (!sect(n, box) || !(s.st != 5 || s.sub > 5)) continue;
+        int sh = n.r > box.r ? box.r - n.l : n.l < box.l ? box.l - n.r : 0;
+        s.r.l += sh; s.r.r += sh;
+    }
+    if (!s.rotor) return;
+    for (size_t i = 0; i < L.floors.size(); i++) {
+        int l, r, yl, yr; if (!floorSpan(L.floors[i], l, r)) continue;
+        if (!floorY(L.floors[i], (float)l, yl) || !floorY(L.floors[i], (float)r, yr)) continue;
+        auto box = [&](int x, int y1) { return mkRect(x + 1, y1, x + 7, y1 + 10 + 3); };
+        pushOut(s, box(l, yl)); pushOut(s, box(r - 10, yr));
+        for (size_t k = 0; k < 3; k++) {                              // (each trapdoor slot, used or not)
+            float tx = i < s.trapX.size() && k < s.trapX[i].size() ? s.trapX[i][k] : 0;
+            int x = (int)std::lround(tx), y = 0; if (!floorY(L.floors[i], (float)std::max(l, std::min(r, x)), y)) y = yl;
+            pushOut(s, box(x - 13, y)); pushOut(s, box(x + 30 - 5, y));
+        }
+    }
+    for (auto& d : s.lifts) {
+        if (!d.on) continue;
+        int y1 = d.r.t + (d.horiz ? 0 : 1), y2 = d.r.b, dx = d.horiz ? d.speed : 0;
+        for (int x : {d.r.l + dx, d.r.r - 8 + dx}) pushOut(s, mkRect(x + 1, y1, x + 7, y2 + 3));
+    }
 }
 
 // CODE 6 $4196: out of health, he dies as soon as he is standing (or straight away if he is)
@@ -470,11 +848,25 @@ static void deathCheck(Sammy& s) {
     if (s.st == 0 && s.dieFlag) { s.st = 30; s.sounds.push_back(410); }
 }
 
+// CODE 2 $53B6, after the keys each tick: the status bar keeps health between 0 and 131 and gas between 0 and 655,
+// and when the score shown changes, passing 10,000 or 20,000 gives an extra life
+static void statusBar(Sammy& s) {
+    if (s.health > kHealthMax) s.health = kHealthMax;
+    if (s.health < 0 && s.health != -100) s.health = 0;
+    if (s.gas > kGasMax) s.gas = kGasMax;
+    if (s.gas < 0 && s.gas != -100) s.gas = 0;
+    s.shownHealth = s.health;                                     // (CODE 2 $57F8)
+    if (s.shownScore != s.score) {
+        if ((s.score >= 10000 && s.shownScore < 10000) || (s.score >= 20000 && s.shownScore < 20000 && s.shownScore != -1)) { s.lives++; s.sounds.push_back(412); }
+        s.shownScore = s.score;
+    }
+}
+
 static void syncOld(Sammy& s);
 // one of Sammy's ticks (30 a second), in the original's order (CODE 5 $6B96)
 void sammyTick(const Level& L, Sammy& s, const Params& P, const Input& in) {
     s.pr = s.r;                                                   // where he was last drawn
-    s.throwNow = false; s.lifeLost = false; s.pickNow = false;
+    s.throwNow = false; s.lifeLost = false; s.pickNow = false; s.teleportNow = false; s.stackJunk = false;
     if (s.boost > 0) s.boost = std::max(0, s.boost - 2);
     if (s.edgeT < 99) s.edgeT++;
     const bool jump = in.jumpHeld || s.qJump, fire = in.fireHeld || s.qFire, extra = in.rotorHeld || s.qRotor;
@@ -482,12 +874,43 @@ void sammyTick(const Level& L, Sammy& s, const Params& P, const Input& in) {
     // the mouse button (CODE 5 $665E -> CODE 2 $7A28): raise the arm, or throw while aiming
     if (fire && s.fireOK && s.ammo > 0) {
         if (s.st == 0) { s.st = 12; s.sub = 1; }
-        else if (s.st == 13) { s.st = 14; s.sub = 1; }
+        else if (s.st == 13) {
+            s.st = 14; s.sub = 1;
+            // all 5 rock slots in use: the oldest rock (slot 1) breaks up, to make room (CODE 2 $7A60)
+            if (s.shots.size() >= 5 && s.shots[4].on && s.shots[0].st < 1000) {
+                Shot& o = s.shots[0]; o.st = 1000; s.sounds.push_back(405);
+                o.fr = mkRect(38, 46, 45, 51); o.r = mkRect(o.r.l - 2, o.r.t - 1, o.r.r + 1, o.r.b);
+            }
+        }
     }
-    // keys let go since the last tick (CODE 5 $689E)
+    // keys let go since the last tick (CODE 5 $689E), in key-code order (A, S, D, W)
+    // the warp (CODE 5 $66DE): once a game, three rocks in the air thrown straight up or down, each at a different
+    // place, send him to another teleporter (from the start, to the exit), 1 px over its floor
+    if (!s.warpUsed && s.shots.size() >= 3) {
+        const Shot &a = s.shots[0], &b = s.shots[1], &c = s.shots[2];
+        if (a.on && b.on && c.on && a.dx == 0 && b.dx == 0 && c.dx == 0 && a.r.l != b.r.l && a.r.l != c.r.l && c.r.l != b.r.l) {
+            s.warpUsed = true; s.sounds.push_back(414);
+            int to = s.arriveNo == 2 ? 1 : 2;                         // (1 -> 2, 2 -> 1, 3 -> 2)
+            Vec2 at;
+            if (teleporterNo(L, to, at)) {
+                int h = s.r.b - s.r.t, w = s.r.r - s.r.l;
+                s.r.b = (short)(std::lround(floorUnder(L, at)) - 1); s.r.t = (short)(s.r.b - h);
+                s.r.l = (short)(std::lround(at.x - 13.5f) + 5); s.r.r = (short)(s.r.l + w);
+                s.arriveNo = to; s.arriveAt = at; s.hasArrive = true;
+            }
+        }
+    }
     if (s.kLeft && !in.left) keyRelease(s);
+    if (s.kDown && !in.down) {                                    // CODE 2 $6D4A
+        if (s.st == 23 || s.st == 21 || s.st == 25) s.held = false;
+        else if (s.st == 40) s.st = 41;
+        if (s.st == 25) if (const Ladder* d = ladderOf(L, s.plat)) { s.plat = d->top; s.pk = PK_FLOOR; }
+    }
     if (s.kRight && !in.right) keyRelease(s);
-    if (s.kDown && !in.down && s.st == 40) s.st = 41;
+    if (s.kUp && !in.up) {                                        // CODE 2 $6C9E
+        if (s.st == 20 || s.st == 21 || s.st == 22) s.held = false;
+        if (s.st == 20) if (const Ladder* d = ladderOf(L, s.plat)) { s.plat = d->bot; s.pk = PK_FLOOR; }
+    }
     // keys held (CODE 5 $6918), in the order of their key codes (A, S, D, Q, W, Space). While he aims, a key's own
     // routine doesn't run; instead it lowers his arm (up and down don't, while the rotor flies him)
     s.kJumpPrev = s.kJump; s.kJump = jump;
@@ -495,18 +918,30 @@ void sammyTick(const Level& L, Sammy& s, const Params& P, const Input& in) {
         if (s.st != 13 || s.rotor) {
             if (s.health > 0) switch (k) {
                 case 0: keyLeftRight(s, -1); break;
-                case 1:
+                case 1:                                           // CODE 2 $6F7C
                     if (s.rotor) { s.r.t += 2; s.r.b += 2; rotorFloor(L, s); }
-                    else if (s.st == 0) { s.st = 40; s.sub = 1; }
+                    else if (s.st != 10 && s.st != 7 && s.st != 11) {
+                        if (climbDownCheck(L, s)) {
+                            if (s.st == 0) { s.st = 25; s.held = true; s.sub = 1; }
+                            else if (s.st == 21) { s.st = 23; s.held = true; s.sub = 1; }
+                        } else if (s.st == 0) { s.st = 40; s.sub = 1; }
+                    }
                     break;
                 case 2: keyLeftRight(s, 1); break;
                 case 3: keyExtra(s); break;
-                case 4: if (s.rotor) { s.r.t -= 1; s.r.b -= 1; s.gas -= 1; rotorCeiling(L, s); } break;
+                case 4:                                           // CODE 2 $6DAA
+                    if (s.rotor) { s.r.t -= 1; s.r.b -= 1; s.gas -= 1; rotorCeiling(L, s); }
+                    else if (s.st != 10 && s.st != 7 && s.st != 11 && climbUpCheck(L, s, true)) {
+                        if (s.st == 0) { s.st = 20; s.held = true; s.sub = 1; }
+                        else if (s.st == 21) { s.st = 22; s.held = true; s.sub = 1; }
+                    }
+                    break;
                 case 5: keyJump(L, s, P); break;
             }
         }
         if (s.st == 13 && s.health > 0) {
-            bool lowers = k == 0 || k == 2 || k == 3 || k == 5 || (k == 1 && !s.rotor);
+            bool ladder = climbUpCheck(L, s, false);              // (worked out for every key, as in Sammy)
+            bool lowers = k == 0 || k == 2 || k == 3 || k == 5 || (k == 1 && !s.rotor) || (k == 4 && ladder && !s.rotor);
             if (lowers) s.st = 15;
         }
     };
@@ -516,14 +951,19 @@ void sammyTick(const Level& L, Sammy& s, const Params& P, const Input& in) {
     if (extra) key(3);
     if (in.up) key(4);
     if (jump) key(5);
-    s.kLeft = in.left; s.kRight = in.right; s.kDown = in.down;
+    s.kLeft = in.left; s.kRight = in.right; s.kDown = in.down; s.kUp = in.up;
+    statusBar(s);
     if (s.st == 13 && s.dieFlag) s.st = 15;
     deathCheck(s);
     const QR before = s.r;
     states(L, s, P);
+    sidePush(L, s);
+    armAndBar(s);
+    if (s.health < s.shownHealth && s.st != 45 && !(s.st == 10 && s.sub == 3)) s.sounds.push_back(415);   // hurt (CODE 6 $7224)
     if (s.st == 0) s.r.r = s.r.l + 12;                            // standing, his box is always 12 wide (CODE 6 $7264)
     // Quagmire 3: on a sloping floor the wheel follows it; a steep step up stops Sammy like a wall
-    if (s.onPlat && !s.rotor && s.st != 7 && s.st != 10 && s.st != 11 && s.st != 30 && s.st != 1 && !followFloor(L, s, cxOf(s.r) - cxOf(before))) {
+    const bool moving = s.st == 0 || s.st == 3 || s.st == 4 || s.st == 5 || s.st == 6;   // (only states that move him along)
+    if (s.onPlat && !s.rotor && moving && !followFloor(L, s, cxOf(s.r) - cxOf(before))) {
         int dx = cxOf(s.r) - cxOf(before); s.r.l -= dx; s.r.r -= dx; followFloor(L, s);
         if (s.st == 5) s.st = 6;
         s.mult = 1;
@@ -555,9 +995,56 @@ static void syncOld(Sammy& s) {
     s.sp = s.st == 5 ? kBase * s.mult : 0;
 }
 
+// CODE 3 $19BC: each lift moves (turning round at its limits); Sammy, with his feet on one, rides it: he is put on
+// its top (unless he flies up past one going across with the rotor); once off the one he was on, he is on a platform again
+void liftTick(Sammy& s) {
+    for (size_t i = 0; i < s.lifts.size(); i++) {
+        LiftRT& d = s.lifts[i]; if (!d.on) continue;
+        if (d.horiz) { d.r.l += d.speed; d.r.r += d.speed; } else { d.r.t += d.speed; d.r.b += d.speed; }
+        if (d.horiz ? (d.r.r >= d.hi || d.r.l <= d.lo) : (d.r.b >= d.hi || d.r.t <= d.lo)) d.speed = -d.speed;
+        if (sect(mkRect(s.r.l + 3, s.r.b - d.speed - 2, s.r.r - 3, s.r.b + 2), d.r)) {
+            s.kind = 4; applyKind(s); s.plat = (int)i; s.pk = PK_LIFT;
+            if (!(s.rotor && d.horiz && s.kUp)) { int h = s.r.b - s.r.t; s.r.b = d.r.t; s.r.t = (short)(s.r.b - h); }
+        }
+        if (s.plat == (int)i && s.onLift) {
+            if (!sect(mkRect(s.r.l + 2, s.r.b - 5, s.r.r - 2, s.r.b + 2), d.r)) { s.kind = 1; s.pk = PK_FLOOR; }   // (the lift's number is
+                                                                   //  then read as a platform's: lift 1 -> platform 1, as in Sammy)
+            applyKind(s);
+        }
+    }
+}
+
+// CODE 3 $0286, each tick: a button being pressed goes down (tick 9, when it counts), comes up (14); after 18 ticks,
+// once the whole code is in, it is checked: right - all the buttons light up and the lock opens its target; wrong -
+// they show red, and the code starts again
+void lockTick(Sammy& s) {
+    if (!s.lockOn || s.lockT == 0) return;
+    s.lockT++;
+    if (s.lockT == 9) {
+        s.sounds.push_back(422);
+        if (s.lockBtn >= 1 && s.lockBtn <= (int)s.lockLook.size()) s.lockLook[s.lockBtn - 1] = 1;
+        if (s.lockIn.size() < 8) s.lockIn.push_back(s.lockBtn);
+    }
+    if (s.lockT == 14 && s.lockBtn >= 1 && s.lockBtn <= (int)s.lockLook.size()) s.lockLook[s.lockBtn - 1] = 0;
+    if (s.lockT == 22) { for (auto& v : s.lockLook) v = 0; s.lockT = 0; }
+    if (s.lockT == 18) {
+        s.lockT = 0;
+        if (s.lockIn.size() != s.lockCode.size()) return;
+        bool right = s.lockIn == s.lockCode;
+        s.lockIn.clear();
+        if (right) {
+            for (auto& v : s.lockLook) v = 2;
+            s.sounds.push_back(431); s.lockOn = false; s.lockOpened = true;
+            if (s.lockLift >= 0 && s.lockLift < (int)s.lifts.size()) { LiftRT& d = s.lifts[s.lockLift]; d.on = true; d.r = d.p = d.home; }   // a lift appears
+            if (s.lockWall >= 0 && s.lockWall < (int)s.walls.size()) s.walls[s.lockWall].on = false;                                     // a wall goes
+        } else { for (auto& v : s.lockLook) v = 3; s.lockT = 20; }
+    }
+}
+
 void placeSammy(const Level& L, Sammy& s, Vec2 at) {
-    int cx = (int)std::lround(at.x);
-    s.r = mkRect(cx - 6, 0, cx + 6, 44); s.fr = kStand; s.st = 0; s.sub = 1;
+    s.kind = 1; applyKind(s); s.pk = PK_FLOOR;                // (CODE 1 $6204: on a platform)
+    int cx = (int)std::lround(at.x), tl = (int)std::lround(at.x - 13.5f);
+    s.r = mkRect(tl + 6, 0, tl + 18, 44);                        // under the dome: 6 px in from its left (CODE 1 $617C) s.fr = kStand; s.st = 0; s.sub = 1;
     // stands on the floor under the start (Sammy appears standing on his platform)
     int best = -1, by = 0;
     for (size_t i = 0; i < L.floors.size(); i++) {
