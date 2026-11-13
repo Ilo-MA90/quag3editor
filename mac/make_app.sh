@@ -4,9 +4,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 APP="dist/Quagmire 3.app"
 rm -rf dist
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/levels" "$APP/Contents/Frameworks"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/levels/momentum" "$APP/Contents/Frameworks"
 cp quagmire3 "$APP/Contents/MacOS/Quagmire3"
 cp levels/*.q3l "$APP/Contents/Resources/levels/"
+cp levels/momentum/*.q3l "$APP/Contents/Resources/levels/momentum/"   # (only for the self-test: they aren't installed)
 cp mac/Info.plist "$APP/Contents/"
 
 # icon

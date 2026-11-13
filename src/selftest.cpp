@@ -80,6 +80,7 @@ int selftest(const std::string& dir) {
     Level drop, hard, boost, hills, maze, rotor;
     check(readLevel(dir + "/momentum/001 The Drop.q3l", drop) && readLevel(dir + "/momentum/002 The Drop - Hard.q3l", hard) && readLevel(dir + "/momentum/003 Boost Gap.q3l", boost) &&
           readLevel(dir + "/004 Hills.q3l", hills) && readLevel(dir + "/005 Pad Maze.q3l", maze) && readLevel(dir + "/006 Up and Over.q3l", rotor), "sample levels load");
+    if (fails) { printf("(the sample levels aren't all in %s: the tests that play them can't run)\n1 failed\n", dir.c_str()); return 1; }
     // Up the Ladder: roll to the ladder, climb it with W (Sammy's climbing states 20-26), then the exit on the top floor
     {   Level lad; check(readLevel(dir + "/013 Up the Ladder.q3l", lad) && lad.ladders.size() == 1 && lad.ladders[0].top == 1 && lad.ladders[0].bot == 0, "a ladder joins its two floors");
         Sammy s = newSammy(lad); bool climbed = false;
