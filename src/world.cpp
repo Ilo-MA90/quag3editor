@@ -223,6 +223,7 @@ std::string saveParams(const Params& P) {
     snprintf(b, sizeof b,
         "# Quagmire 3 movement settings. Change a number, save, and press P in the editor to try it.\n"
         "# Delete this file to go back to the agreed defaults. (settings v2)\n"
+        "momentum %d            # 0: Sammy's own speed everywhere (as the original); 1: hills, boost and ramp jumps (the rest below)\n"
         "top_speed %.2f        # top speed as a multiple of Sammy's base speed\n"
         "downhill_gain %.2f    # speed gained per frame on a steep downhill\n"
         "speed_fade %.2f       # seconds for extra speed to fade back to base on flat ground\n"
@@ -230,7 +231,7 @@ std::string saveParams(const Params& P) {
         "climb_drain %.2f      # extra speed lost per frame on a steep climb\n"
         "boost_length %.2f     # seconds the boost item holds top speed\n"
         "jump_grace %.0f         # frames after leaving a ramp lip in which a jump still counts\n",
-        P.maxMult, P.gain, P.taperSec, P.uphillSlow, P.climbDrain, P.boostSec, P.coyote);
+        P.momentum ? 1 : 0, P.maxMult, P.gain, P.taperSec, P.uphillSlow, P.climbDrain, P.boostSec, P.coyote);
     return b;
 }
 bool loadParams(const std::string& text, Params& P) {
@@ -239,7 +240,8 @@ bool loadParams(const std::string& text, Params& P) {
     while (std::getline(in, line)) {
         std::istringstream ls(line); std::string k; float v;
         if (!(ls >> k) || k[0] == '#' || !(ls >> v)) continue;
-        if (k == "top_speed") P.maxMult = std::max(1.0f, v);
+        if (k == "momentum") P.momentum = v != 0;
+        else if (k == "top_speed") P.maxMult = std::max(1.0f, v);
         else if (k == "downhill_gain") P.gain = v;
         else if (k == "speed_fade") P.taperSec = std::max(0.05f, v);
         else if (k == "uphill_slowdown") P.uphillSlow = std::min(95.0f, std::max(0.0f, v));

@@ -78,7 +78,7 @@ int selftest(const std::string& dir) {
     auto check = [&](bool ok, const std::string& what) { printf("%s  %s\n", ok ? "PASS" : "FAIL", what.c_str()); if (!ok) fails++; };
     Params P;
     Level drop, hard, boost, hills, maze, rotor;
-    check(readLevel(dir + "/001 The Drop.q3l", drop) && readLevel(dir + "/002 The Drop - Hard.q3l", hard) && readLevel(dir + "/003 Boost Gap.q3l", boost) &&
+    check(readLevel(dir + "/momentum/001 The Drop.q3l", drop) && readLevel(dir + "/momentum/002 The Drop - Hard.q3l", hard) && readLevel(dir + "/momentum/003 Boost Gap.q3l", boost) &&
           readLevel(dir + "/004 Hills.q3l", hills) && readLevel(dir + "/005 Pad Maze.q3l", maze) && readLevel(dir + "/006 Up and Over.q3l", rotor), "sample levels load");
     // Up the Ladder: roll to the ladder, climb it with W (Sammy's climbing states 20-26), then the exit on the top floor
     {   Level lad; check(readLevel(dir + "/013 Up the Ladder.q3l", lad) && lad.ladders.size() == 1 && lad.ladders[0].top == 1 && lad.ladders[0].bot == 0, "a ladder joins its two floors");
@@ -208,25 +208,34 @@ int selftest(const std::string& dir) {
           if (s.st == 11 && was == 5) { x0 = wl; t0 = s.r.b; } if (s.st == 11) top = std::max(top, t0 - (int)s.r.b + 5); if (x0 >= 0 && s.st == 11 && s.sub == 11) x1 = s.r.l; }
       check(x1 - x0 == 56 && top == 19, "rolling hop " + std::to_string(x1 - x0) + " px long, " + std::to_string(top) + " px high (Sammy: 56, 19)"); }
 
+    // The momentum system (off by default: Sammy's own speed everywhere). These test it switched on.
+    check(!Params().momentum, "momentum off by default (Sammy's own speed)");
+    Params PM = P; PM.momentum = true;
     // The Drop: a jump on the edge at speed reaches the goal (a 6-frame window; the hard version 2), no jump falls short
     // (with the optional 3-frame jump grace from the settings file; Sammy itself has none, which is the default)
     check(Params().coyote == 0, "no jump grace by default, as in Sammy");
-    { Params G = P; G.coyote = 3; auto w = jumpWindow(drop, G); std::string t; for (int v : w) t += std::to_string(v) + " ";
+    { Params G = PM; G.coyote = 3; auto w = jumpWindow(drop, G); std::string t; for (int v : w) t += std::to_string(v) + " ";
       check(w.size() == 6, "The Drop jump window with grace " + std::to_string(w.size()) + " frames [ " + t + "] (wanted 6)"); }
-    { Params G = P; G.coyote = 3; auto w = jumpWindow(hard, G); check(w.size() == 2, "The Drop: Hard jump window with grace " + std::to_string(w.size()) + " frames (wanted 2)"); }
-    { auto w = jumpWindow(drop, P); check(w.size() == 2, "The Drop jump window without grace " + std::to_string(w.size()) + " frames (wanted 2)"); }
-    { Sammy s = play(drop, P, [](const Sammy&, int, Input& in) { in.right = true; }); check(s.lives < 3, "The Drop without a jump falls short (loses a life)"); }
+    { Params G = PM; G.coyote = 3; auto w = jumpWindow(hard, G); check(w.size() == 2, "The Drop: Hard jump window with grace " + std::to_string(w.size()) + " frames (wanted 2)"); }
+    { auto w = jumpWindow(drop, PM); check(w.size() == 2, "The Drop jump window without grace " + std::to_string(w.size()) + " frames (wanted 2)"); }
+    { Sammy s = play(drop, PM, [](const Sammy&, int, Input& in) { in.right = true; }); check(s.lives < 3, "The Drop without a jump falls short (loses a life)"); }
 
     // Boost Gap: needs the boost
     { Plan jumpAtEdge = [](const Sammy& s, int, Input& in) { in.right = true; in.jumpPressed = s.mode == Sammy::GROUND && s.x > 270; };
-      Sammy a = play(boost, P, pickThen(boost, 0, jumpAtEdge)); Level nb = boost; nb.items.clear(); Sammy b = play(nb, P, jumpAtEdge);
+      Sammy a = play(boost, PM, pickThen(boost, 0, jumpAtEdge)); Level nb = boost; nb.items.clear(); Sammy b = play(nb, PM, jumpAtEdge);
       check(a.won && !b.won, "Boost Gap: cleared with the boost, not without"); }
 
     // Hills: rolling right reaches the goal; speed goes above base downhill and below base uphill
     { float mx = 0, mn = 99; Sammy s = newSammy(hills);
-      for (int f = 0; f < 1500 && !s.won && s.lives == 3; f++) { Input in; in.right = true; exitSeek(hills, s, in); stepSammy(hills, s, P, in); if (s.mode == Sammy::GROUND && f > 30) { mx = std::max(mx, s.sp); mn = std::min(mn, s.sp); } }
+      for (int f = 0; f < 1500 && !s.won && s.lives == 3; f++) { Input in; in.right = true; exitSeek(hills, s, in); stepSammy(hills, s, PM, in); if (s.mode == Sammy::GROUND && f > 30) { mx = std::max(mx, s.sp); mn = std::min(mn, s.sp); } }
       char b[96]; snprintf(b, sizeof b, "Hills: speed ranged %.1f to %.1f px/frame (base 2), goal reached", mn, mx);
       check(s.won && mx > 2.5f && mn < 1.5f, b); }
+
+    // momentum off: on the same hills he always rolls at Sammy's own speed
+    { float mx = 0, mn = 99; Sammy s = newSammy(hills);
+      for (int f = 0; f < 1500 && !s.won && s.lives == 3; f++) { Input in; in.right = true; exitSeek(hills, s, in); stepSammy(hills, s, P, in); if (s.mode == Sammy::GROUND && s.st == 5 && f > 30) { mx = std::max(mx, s.sp); mn = std::min(mn, s.sp); } }
+      char b[96]; snprintf(b, sizeof b, "Hills with momentum off: speed %.1f to %.1f px/frame (always 2)", mn, mx);
+      check(mx == 2.0f && mn == 2.0f, b); }
 
     // Pad Maze: through teleporter pairs 1-4 (stand under each dome, press Q) to the exit; pair 5 is a trap over the pit
     { int tele = 0;

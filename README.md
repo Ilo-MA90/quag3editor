@@ -204,24 +204,26 @@ are updated to 0).
 Floors are platforms as in Sammy: he lands on them from above, passes up through them, and stops at an end and
 drops off it.
 
-Quagmire 3 adds, on top (none of these change anything on flat floors without the boost):
-- Sloping and curved floors: his wheel follows the surface. Downhill builds speed up to 4x his 4 px a tick; on flat
-  ground extra speed fades over 3 s; uphill is up to 60% slower. A rise steeper than he can climb stops him.
-- Fast enough, he flies off the end of a floor instead of stopping, at the floor's angle, and keeps his speed in the
-  air. A jump at speed goes further; landing on a downhill slope turns the fall into speed instead of damage.
+Quagmire 3 adds, on top:
+- Sloping and curved floors: his wheel follows the surface, at Sammy's own speed (4 px a tick). A rise steeper than
+  he can climb stops him. (The original has only flat floors: the editor lists a slope under "As in Sammy?".)
+- Fuel can: +450 gas (tank 655). **Q** starts the rotor (hold it a moment), **W** climbs, **S** sinks, A/D fly
+  across; it folds when the gas runs out.
 - Jump grace (off unless switched on in the settings file): a jump pressed up to 3 frames after going over an edge
   still counts.
-- Boost item: top speed for 6 s. Fuel can: +450 gas (tank 655). **Q** starts the rotor (hold it a moment), **W**
-  climbs, **S** sinks, A/D fly across; it folds when the gas runs out.
 - (Teleporters: see "Finishing a level" above.)
 
-The Quagmire 3 numbers can be changed without rebuilding: edit `Documents/Quagmire 3/physics.txt` and press P again.
+**Momentum is off.** Movement is the original's everywhere: he never speeds up or slows down. The momentum system
+from the Physics Lab is still there, switched off: `momentum 1` in `Documents/Quagmire 3/physics.txt` turns it back
+on (then downhill builds speed up to 4x, uphill is slower, a fast roll flies off a floor's end, a jump at speed goes
+further, landing on a downhill turns the fall into speed, and the **Boost item** tool (B) appears: top speed for
+6 s). The three Physics Lab samples that need it are kept in `levels/momentum/` and are no longer installed.
 
 ## Editor keys
 
 | Key | Does |
 | --- | --- |
-| V F S O D I W A J Q C B U T N E | tools: select, floor, start, exit, ladder, lift, wall, bar, trapdoor, sign, code lock, boost, fuel, teleporters, enemies, erase |
+| V F S O D I W A J Q C U T N E | tools: select, floor, start, exit, ladder, lift, wall, bar, trapdoor, sign, code lock, fuel, teleporters, enemies, erase (B: boost, with momentum on) |
 | P / Shift P | play from Sammy's start / from the mouse pointer |
 | Esc | stop playing, or cancel what you are doing |
 | Enter, double-click, right-click | finish the floor being drawn |
@@ -288,6 +290,30 @@ The level area is Sammy's 640 x 480 screen.
 `quagmire3 --selftest <levels folder>` plays the sample levels with scripted buttons and checks:
 the rolling hop (56 px long, 19 px high, as recorded in the original), The Drop's 6-frame jump window and the hard
 version's 2-frame window, the boost gap, speed on hills, the teleporter maze (including its trap teleporter), using the exit, the rotor, rocks (three throws compared step by step with the original), the 10-rock limit, ducking, the red bird (walk, damage, stun), spikes, losing a life, and a long play-test of every enemy type.
+
+## Nintendo Switch
+
+`switch/` builds `Quagmire3.nro` (homebrew) from the same game code. On GitHub, the workflow "Build Quagmire 3 for
+Switch" (`.github/workflows/switch.yml`, a copy is `switch/github-workflow-switch.yml`) builds it: Actions -> Build
+Quagmire 3 for Switch -> Run workflow, then download the `Quagmire3-Switch` artifact and copy `switch/Quagmire3/` to
+the SD card's `switch` folder. Start it from the Homebrew Menu.
+
+On the Switch ("Quagmire 3 NX") it works like the Sammy port: the same buttons, + to pause, - for the same light-grey
+menu (Resume, Level Select, Sound, Picture Smooth/Sharp, Scanlines Off/Light/Strong, Controls, Restart Level; "build N"
+in its corner), screen changes through black, a Game Over card, and 1920x1080 docked / 1280x720 handheld. Levels are
+shown 16:9 with their background continued at the sides, as the Sammy port does.
+
+It opens on a list of levels (with a picture of the chosen one): Up/Down choose, A plays, - menu. The sample levels are
+inside the .nro and are copied to `sdmc:/switch/Quagmire3/Levels` the first time; copy level files (`.q3l`) made on the
+Mac into that folder to play them. Editing stays on the Mac. Settings are kept in
+`sdmc:/switch/Quagmire3/switch-settings.txt`.
+
+Controls (as the Sammy port): d-pad or left stick move (down = duck), Up or Y climb ladders / use teleporters, A or B
+jump, X Sammy's "Q" (rotor, read signs, press buttons), right stick up/down aim (stays where you leave it), ZR / R /
+ZL / L throw (hold to keep throwing, as in Sammy), + pause, - menu. Not carried over from the Sammy port: right-stick
+shot power and Pixel-smooth. Shot power isn't in the original game (the port added it), so levels would play
+differently with it. Pixel-smooth would need every frame copied back from the graphics chip.
+(`Q3_SWITCHUI=1` shows all of this on a computer, for testing.)
 
 ## Files
 

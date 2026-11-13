@@ -11,6 +11,8 @@ struct Vec2 { float x = 0, y = 0; };
 
 // Movement settings. Defaults are the ones agreed in the Physics Lab (every dial at its top, 3-frame jump grace).
 struct Params {
+    bool momentum = false;    // Quagmire 3's speed system (hills build speed, boost items, flying off ramp ends). Off: he
+                              // always rolls at Sammy's own speed, as in the original (slopes are then only walked on)
     float maxMult = 4.0f;     // top speed as a multiple of base speed
     float gain = 0.20f;       // speed gained per frame on a 45-degree (or steeper) downhill
     float taperSec = 3.0f;    // time for extra speed to fade back to base on flat ground

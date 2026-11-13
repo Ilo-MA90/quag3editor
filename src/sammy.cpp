@@ -252,6 +252,7 @@ static bool followFloor(const Level& L, Sammy& s, int moved = 0) {
 static float slopeAt(const Level& L, const Sammy& s);
 // Quagmire 3: landing on a floor that slopes down the way he faces turns the fall into speed (and doesn't hurt)
 static bool rampLanding(const Level& L, Sammy& s, const Params& P) {
+    if (!P.momentum) return false;                               // (momentum off: landings are Sammy's own)
     float uy = slopeAt(L, s);
     if (uy < 0.15f) return false;
     float m = 1 + std::max(0, s.lastDy) * uy * 0.08f;
@@ -273,6 +274,7 @@ static float slopeAt(const Level& L, const Sammy& s) {         // downhill amoun
 
 // ---------- Quagmire 3's speed: a multiple of Sammy's 4 px a tick, built on hills and by the boost ----------
 static void updateSpeed(const Level& L, Sammy& s, const Params& P) {
+    if (!P.momentum) { s.mult = 1; s.boost = 0; return; }       // momentum off: always Sammy's own 4 px a tick
     float sp = kBase * s.mult;                                   // px a frame, as in the Physics Lab
     const float M = kBase * P.maxMult, taper = (M - kBase) / std::max(1.0f, P.taperSec * 60);
     float uy = slopeAt(L, s), steep = std::min(1.0f, std::fabs(uy) / 0.7071f);
@@ -291,7 +293,9 @@ static int rollStep(Sammy& s) {                                  // Sammy's 4 px
 }
 
 // Quagmire 3: the point in Sammy's arc that matches leaving the floor at its angle and speed (7 = level: dy 0)
+static bool gMomentum = false;                                   // (set each tick from the settings)
 static int launchJt(const Level& L, const Sammy& s) {
+    if (!gMomentum) return 7;                                    // momentum off: every jump starts as in Sammy
     float uy = slopeAt(L, s), tn = uy / std::sqrt(std::max(0.05f, 1 - uy * uy));
     float dy0 = tn * 4 * s.mult; int jt = 7;
     for (int k = -12; k <= 7; k++) if (std::fabs(arcDy(k) - dy0) < std::fabs(arcDy(jt) - dy0)) jt = k;
@@ -865,6 +869,7 @@ static void statusBar(Sammy& s) {
 static void syncOld(Sammy& s);
 // one of Sammy's ticks (30 a second), in the original's order (CODE 5 $6B96)
 void sammyTick(const Level& L, Sammy& s, const Params& P, const Input& in) {
+    gMomentum = P.momentum;
     s.pr = s.r;                                                   // where he was last drawn
     s.throwNow = false; s.lifeLost = false; s.pickNow = false; s.teleportNow = false; s.stackJunk = false;
     if (s.boost > 0) s.boost = std::max(0, s.boost - 2);

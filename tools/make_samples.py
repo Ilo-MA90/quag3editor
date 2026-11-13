@@ -30,9 +30,10 @@ def write(fn, name, start, floors, items=(), pads=(), bg=1, enemies=(), ladders=
     open(os.path.join(out, fn), 'w').write('\n'.join(L) + '\n')
 # The Drop: a long smooth slope builds speed; Sammy flies off its flat end and needs a jump on the edge to reach the goal
 drop = [(30, 100), (90, 100)] + [(90 + 210 * i / 21, 100 + 170 * (1 - math.cos(math.pi * i / 21)) / 2) for i in range(1, 22)] + [(330, 270)]
-write('001 The Drop.q3l', 'The Drop', (52, 90), [floor(drop), floor([(540, 262), (620, 262)], True)])
-write('002 The Drop - Hard.q3l', 'The Drop: Hard', (52, 90), [floor(drop), floor([(560, 262), (630, 262)], True)])
-write('003 Boost Gap.q3l', 'Boost Gap', (40, 320), [floor([(20, 330), (300, 330)]), floor([(420, 330), (620, 330)], True)], items=[('boost', 140, 318)], bg=2)
+os.makedirs(os.path.join(out, 'momentum'), exist_ok=True)   # (these three need momentum on: not installed as samples)
+write('momentum/001 The Drop.q3l', 'The Drop', (52, 90), [floor(drop), floor([(540, 262), (620, 262)], True)])
+write('momentum/002 The Drop - Hard.q3l', 'The Drop: Hard', (52, 90), [floor(drop), floor([(560, 262), (630, 262)], True)])
+write('momentum/003 Boost Gap.q3l', 'Boost Gap', (40, 320), [floor([(20, 330), (300, 330)]), floor([(420, 330), (620, 330)], True)], items=[('boost', 140, 318)], bg=2)
 hills = [(x, 290 - 40 * math.sin((x - 20) / 95) - 25 * math.sin((x - 20) / 41)) for x in range(20, 571, 10)]
 write("004 Hills.q3l", "Hills", (40, 260), [floor(hills + [(635, hills[-1][1])], True), floor([(0, 390), (640, 390)])], bg=3)
 # teleporter maze: four ledges you can't jump between; rolling right takes you through the pads to the goal

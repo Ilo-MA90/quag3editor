@@ -161,6 +161,7 @@ std::vector<uint8_t> stubFile(const Level& L, const OrigLevel& o) {
 std::vector<std::string> notLikeSammy(const Level& L, const Params& P) {
     std::vector<std::string> v = buildOrig(L, 3).problems;
     if (P.coyote > 0) v.push_back("jump grace is on in the settings (Sammy has none)");
+    if (P.momentum) v.push_back("momentum is on in the settings (Sammy has none)");
     std::sort(v.begin(), v.end()); v.erase(std::unique(v.begin(), v.end()), v.end());
     return v;
 }
