@@ -43,8 +43,17 @@ struct Floor {
     void build();
 };
 
-enum ItemType { ITEM_BOOST, ITEM_FUEL, ITEM_TYPES };
+// items: the boost (Quagmire 3's, with momentum on) and Sammy's own items. A Sammy item's number is its type in
+// Sammy (CODE 6 $3E54: what picking it up does); the fuel can is Sammy's 12. p is the middle of its picture.
+enum ItemType { ITEM_BOOST, ITEM_FUEL, ITEM_HEALTH, ITEM_POISON, ITEM_AMMO5, ITEM_AMMO3, ITEM_FULLHEALTH, ITEM_LIFE, ITEM_POINTS,
+                ITEM_DEADLY, ITEM_HALFSCORE, ITEM_ZEROSCORE, ITEM_INVINCIBLE, ITEM_TYPES };
 struct Item { int type = ITEM_BOOST; Vec2 p; };
+int sammyItemNo(int type);                  // Sammy's number for an item type (1-13), 0 for the boost
+const char* itemLabel(int type);            // for the editor
+const char* itemAbout(int type);
+QR itemBox(const Item& it);
+constexpr int kBackgroundCount = 32;        // 1-10 Sammy's own, 11-32 Quagmire 3's (art/backgrounds)                 // its box in the level (as Sammy places it: on a floor, by its left edge)
+QR dropBox(int type, float x, float y);     // a Sammy item's box: left edge at x, sitting on a floor at y
 struct Pad { int pair = 1; Vec2 p; };          // teleporter pad: the two pads with the same number are linked
 // a ladder, as in Sammy: 18 px wide from its left edge x, joining a floor above (top) to one below (bot)
 struct Ladder { float x = 0, yTop = 0, yBot = 0; int top = -1, bot = -1; };

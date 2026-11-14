@@ -26,7 +26,8 @@ void Floor::build() {
 //   start 52 60
 //   floor 30,70 96,70 118,200          (a floor: its points, left to right or any order)
 //   floor goal 480,240 560,240         (the goal floor)
-//   item boost 140 318                 (items: boost, fuel)
+//   item fuel 140 318                  (items: boost, fuel, health, poison, ammo5, ammo3, fullhealth, life, points,
+//                                        deadly, halfscore, zeroscore, invincible: x, y of the middle of its picture)
 //   pad 1 100 330                      (teleporter pads: two pads with the same number are linked)
 //   lift 150 370 across narrow 1 120 205   (a lift: top-left at the start, across or updown, narrow or wide,
 //                                           speed in px a tick, then its two limits)
@@ -36,7 +37,24 @@ static std::string num(float v) {
     else snprintf(b, sizeof b, "%.1f", v);
     return b;
 }
-static const char* kItemNames[ITEM_TYPES] = {"boost", "fuel"};
+static const char* kItemNames[ITEM_TYPES] = {"boost", "fuel", "health", "poison", "ammo5", "ammo3", "fullhealth", "life", "points",
+                                             "deadly", "halfscore", "zeroscore", "invincible"};
+static const int kItemNo[ITEM_TYPES] = {0, 12, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 13};
+int sammyItemNo(int type) { return type >= 0 && type < ITEM_TYPES ? kItemNo[type] : 0; }
+const char* itemLabel(int type) {
+    static const char* n[ITEM_TYPES] = {"Boost", "Fuel can", "Potion: health +60", "Potion: health -45", "Ammo +5", "Ammo +3", "Potion: full health",
+                                        "Potion: extra life", "Potion: 5000 points", "Potion: deadly", "Potion: halves score", "Potion: score to 0", "Invincibility"};
+    return type >= 0 && type < ITEM_TYPES ? n[type] : "";
+}
+const char* itemAbout(int type) {
+    switch (type) {
+    case ITEM_FUEL: return "450 gas for the rotor";
+    case ITEM_AMMO5: case ITEM_AMMO3: return "rocks to throw (20 at most)";
+    case ITEM_INVINCIBLE: return "nothing hurts him for a while";
+    case ITEM_BOOST: return "top speed for a few seconds (momentum on)";
+    default: return sammyItemNo(type) <= 8 ? "a good potion: it looks like the other good ones, as in Sammy" : "a bad potion: it looks like the other bad ones, as in Sammy";
+    }
+}
 
 std::string Level::save() const {
     std::ostringstream o;
@@ -85,7 +103,7 @@ bool Level::load(const std::string& text, std::string* err) {
         auto bad = [&](const char* why) { if (err) *err = "line " + std::to_string(n) + ": " + why; return false; };
         if (key == "quagmire3-level") { header = true; }
         else if (key == "name") { std::string rest; std::getline(ls, rest); size_t b = rest.find_first_not_of(' '); L.name = b == std::string::npos ? "" : rest.substr(b); }
-        else if (key == "background") { if (!(ls >> L.background)) return bad("background needs a number 1-10"); L.background = std::max(1, std::min(10, L.background)); }
+        else if (key == "background") { if (!(ls >> L.background)) return bad("background needs a number 1-32"); L.background = std::max(1, std::min(kBackgroundCount, L.background)); }
         else if (key == "tiles") { if (!(ls >> L.tiles)) return bad("tiles needs a number 1-5"); L.tiles = std::max(1, std::min(5, L.tiles)); }
         else if (key == "wall") {
             Wall w; std::string st; if (!(ls >> w.x >> w.top >> w.bot)) return bad("wall needs x, top and bottom");
@@ -463,10 +481,12 @@ static void pickUp(Sammy& s, int type) {                               // (CODE 
 static void rotorOff(Sammy& s) { if (s.rotor) { s.rotor = false; s.events |= EV_ROTOR_OFF; } }
 
 // the items Sammy could pick up (CODE 2 $7126 looks through Sammy's 12 item slots): the level's, then dropped ones
-static QR levelItemBox(const Item& it) {
-    if (it.type == ITEM_FUEL) { int l = (int)std::lround(it.p.x - 5.5f), t = (int)std::lround(it.p.y - 4.5f); return mkRect(l, t, l + 11, t + 9); }
-    int l = (int)std::lround(it.p.x - 3.5f), t = (int)std::lround(it.p.y - 6.5f); return mkRect(l, t, l + 7, t + 13);
+QR itemBox(const Item& it) {
+    int n = sammyItemNo(it.type); if (!n) n = 13;                  // (the boost has the invincibility bottle's size)
+    QR d = dropBox(n, 0, 0); float w = (float)(d.r - d.l), h = (float)(d.b - d.t);
+    int l = (int)std::lround(it.p.x - w / 2), t = (int)std::lround(it.p.y - h / 2); return mkRect(l, t, l + (int)w, t + (int)h);
 }
+static QR levelItemBox(const Item& it) { return itemBox(it); }
 // a dropped item's box, as CODE 5 $2BD2 places Sammy's items: its left edge at x, sitting on the floor at y
 QR dropBox(int type, float x, float y) {
     int dy = -14, w = 5, h = 14;
@@ -633,7 +653,7 @@ void stepSammy(const Level& L, Sammy& s, const Params& P, const Input& in) {
                 if (k < s.itemsLeft.size() && s.itemsLeft[k]) {
                     s.itemsLeft[k] = false; s.events |= EV_PICKUP;
                     if (L.items[k].type == ITEM_BOOST) s.boost = (int)std::lround(P.boostSec * 60);
-                    else if (L.items[k].type == ITEM_FUEL) pickUp(s, 12);   // (a fuel can is Sammy's item 12)
+                    else pickUp(s, sammyItemNo(L.items[k].type));            // (Sammy's own items, as he has them)
                 }
             } else if (k - L.items.size() < s.drops.size()) {
                 auto& d = s.drops[k - L.items.size()];

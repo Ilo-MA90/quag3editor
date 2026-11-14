@@ -7,8 +7,9 @@
 struct Look {
     enum Sheet { ROBOT, ITEMS, MISC, PAD, HUD };          // the first five sheets; the rest are found by name
     SDL_Renderer* r = nullptr;
-    SDL_Texture* tex[48] = {};
-    int tw[48] = {}, th[48] = {};
+    SDL_Texture* tex[96] = {};
+    int tw[96] = {}, th[96] = {};
+    static const char* backgroundName(int n);                // "" for Sammy's own (1-10)
     int sheet(const char* name) const;                     // index of a sheet by name, or -1
     SDL_Texture* screen = nullptr;              // the 640 x 480 picture
     bool init(SDL_Renderer* ren);
@@ -28,6 +29,8 @@ struct Look {
     void exitDome(const Level& L);
     void pad(const Level& L, const Pad& p);
     void item(const Item& it, Uint8 alpha = 255);
+    bool itemPicture(int sammyNo, int& sheetNo, QR& src) const;      // Sammy's picture for his item 1-13
+    void itemIcon(int type, float x, float y, float w, float h);     // palette picture (render target: window)
     void sammy(const Sammy& s, Uint8 alpha = 255);
     void sammyStanding(float x, float y, Uint8 alpha);
     void rocks(const Sammy& s);

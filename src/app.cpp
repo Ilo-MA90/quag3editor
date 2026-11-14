@@ -55,7 +55,7 @@ static fs::path bundledLevels() {
 
 // ---------------- the app ----------------
 enum Tool { T_SELECT, T_FLOOR, T_START, T_GOAL, T_LADDER, T_LIFT, T_WALL, T_BAR, T_TRAP, T_SIGN, T_LOCK, T_BOOST, T_FUEL, T_PAD, T_ENEMY, T_ERASE, T_COUNT };
-static const char* kToolName[T_COUNT] = {"Select / move", "Floor", "Start", "Exit", "Ladder", "Lift", "Wall", "Bar", "Trapdoor", "Sign", "Code lock", "Boost item", "Fuel can", "Teleporters", "Enemies", "Erase"};
+static const char* kToolName[T_COUNT] = {"Select / move", "Floor", "Start", "Exit", "Ladder", "Lift", "Wall", "Bar", "Trapdoor", "Sign", "Code lock", "Boost item", "Items", "Teleporters", "Enemies", "Erase"};
 static const char* kToolKey[T_COUNT] = {"V", "F", "S", "O", "D", "I", "W", "A", "J", "Q", "C", "B", "U", "T", "N", "E"};
 static const SDL_Keycode kToolSym[T_COUNT] = {SDLK_v, SDLK_f, SDLK_s, SDLK_o, SDLK_d, SDLK_i, SDLK_w, SDLK_a, SDLK_j, SDLK_q, SDLK_c, SDLK_b, SDLK_u, SDLK_t, SDLK_n, SDLK_e};
 
@@ -76,6 +76,10 @@ struct App {
     bool dragging = false, dragMoved = false; Vec2 dragFrom; std::string dragUndo;
     int padPending = -1;                                   // index of a placed pad waiting for its partner
     int enemyType = 3;                                     // enemy the Enemies tool places
+    int itemType = ITEM_HEALTH;                            // item the Items tool places
+    static constexpr int kItemPalette[] = {ITEM_HEALTH, ITEM_FULLHEALTH, ITEM_LIFE, ITEM_POINTS, ITEM_POISON, ITEM_DEADLY, ITEM_HALFSCORE,
+                                           ITEM_ZEROSCORE, ITEM_AMMO5, ITEM_AMMO3, ITEM_FUEL, ITEM_INVINCIBLE};
+    static constexpr int kItemPaletteN = 12;
     Uint32 lastClickT = 0; float lastClickX = -99, lastClickY = -99;
     bool renaming = false; std::string nameEdit; int signEdit = -1;   // signEdit: the sign whose message is being typed
     // play
@@ -143,6 +147,17 @@ struct App {
         if (!n.load(readFile(files[cur]), &err)) { setStatus("Could not open " + files[cur].filename().string() + ": " + err); n = Level(); n.name = files[cur].stem().string(); }
         L = n; dirty = false; undo.clear(); redo.clear(); sel = Sel(); draft.clear(); drafting = false; padPending = -1;
         lastTrail.clear(); lastResult.clear();
+        {                                                       // (on the Switch too, so levels play as the editor now shows them)
+            int k = fitAllWalks(true), m = 0;
+            for (auto& it : L.items) {                          // (the old fuel-can tool left cans floating a little above the floor)
+                QR b = itemBox(it); float y;
+                if (floorBelow({(b.l + b.r) / 2.0f, (float)b.b - 1}, 12, y) && std::round(y) != b.b) { it.p.y += std::round(y) - b.b; m++; }
+            }
+            if ((k || m) && !switchUI) { dirty = true; std::string t;
+                if (k) t = std::to_string(k) + (k == 1 ? " enemy's walk" : " enemies' walks") + " shortened to stay on its floor";
+                if (m) t += (t.empty() ? "" : "; ") + std::to_string(m) + (m == 1 ? " item" : " items") + " put down on the floor";
+                setStatus(t); }
+        }
         return true;
     }
     void save() {
@@ -364,9 +379,52 @@ struct App {
     }
     void nudge(float dx, float dy) {
         if (sel.k == Sel::NONE) return;
-        pushUndo(); moveSel(dx, dy); changed();
+        pushUndo(); moveSel(dx, dy);
+        if (sel.k == Sel::ENEMY) { settleEnemy(L.enemies[sel.i]); fitWalk(L.enemies[sel.i], false); }   // (arrow keys move it along; it stays on a floor)
+        if (sel.k == Sel::FLOOR || sel.k == Sel::POINT) fitAllWalks(true);
+        changed();
     }
+    // what stands on a floor stays standing on one: Sammy's enemies walk the floor they were put on, to its ends; one
+    // that isn't on a floor has none to walk (it would wander off and float), and items sit on floors too
+    static bool floorYAt(const Floor& F, float x, float& y) {
+        for (auto& sg : F.segs) { float x1 = std::min(sg.x1, sg.x2), x2 = std::max(sg.x1, sg.x2);
+            if (x < x1 || x > x2 || std::fabs(sg.tx) < 0.2f) continue; y = sg.y1 + (x - sg.x1) / sg.tx * sg.ty; return true; }
+        return false;
+    }
+    float enemyMidX(const Enemy& e) const { QR b = placedBox(e); return e.x + (b.r - b.l) / 2.0f; }
+    bool standsOn(const Enemy& e, const Floor& F) const {        // standing on (or for a bat, hanging under) this floor
+        const EnemyInfo* in = enemyInfo(e.type); if (!in || !in->onFloor) return false;
+        float y; return floorYAt(F, enemyMidX(e), y) && std::fabs(std::round(y) + in->placeA - e.y) < 1.5f;
+    }
+    bool itemOn(const Item& it, const Floor& F) const { float y; QR b = itemBox(it); return floorYAt(F, (b.l + b.r) / 2.0f, y) && std::fabs(std::round(y) - b.b) < 1.5f; }
+    void settleEnemy(Enemy& e) {                                // onto the floor under it (a bat: under the floor above it)
+        const EnemyInfo* in = enemyInfo(e.type); if (!in || !in->onFloor) return;
+        Vec2 c{enemyMidX(e), e.y - in->placeA}; float y;
+        if (e.type == 7) { if (floorAbove({c.x, c.y + 10}, 400, y)) e.y = std::round(y) + in->placeA; }
+        else if (floorBelow({c.x, c.y - 10}, 480, y) || floorBelow({c.x, -100}, 2000, y)) e.y = std::round(y) + in->placeA;
+    }
+    void settleItem(Item& it) {
+        QR b = itemBox(it); float y, cx = (b.l + b.r) / 2.0f;
+        if (floorBelow({cx, (float)b.b - 10}, 480, y) || floorBelow({cx, -100}, 2000, y)) it.p.y += std::round(y) - b.b;
+    }
+    // the red bird's and somersaulter's walks: as long as their floor (Sammy's own levels set them so)
+    void patrolWorld(std::vector<Plat>& plats, std::vector<Plat>& bars, std::vector<QR>& walls) const {
+        plats = levelPlats(L); bars = barPlats(L); walls.clear();
+        for (size_t i = 0; i < 8; i++) { if (i < L.walls.size()) { const Wall& w = L.walls[i]; int x = (int)std::lround(w.x); walls.push_back(mkRect(x, (int)std::lround(w.top), x + 8, (int)std::lround(w.bot))); } else walls.push_back(QR()); }
+    }
+    bool fitWalk(Enemy& e, bool onlyIfTooLong) {               // true if changed
+        std::vector<Plat> plats, bars; std::vector<QR> walls; patrolWorld(plats, bars, walls);
+        int n = enemyFitWalk(e, plats, &bars, &walls); if (n < 2) return false;
+        if (onlyIfTooLong && e.wA >= 2 && e.wA <= n) return false;
+        if (e.wA == n) return false;
+        e.wA = n; return true;
+    }
+    int fitAllWalks(bool onlyIfTooLong) { int k = 0; for (auto& e : L.enemies) if (fitWalk(e, onlyIfTooLong)) k++; return k; }
     void moveSel(float dx, float dy) {
+        if (sel.k == Sel::FLOOR) {                              // a floor carries what stands on it
+            for (auto& e : L.enemies) if (standsOn(e, L.floors[sel.i])) { e.x += dx; e.y += dy; }
+            for (auto& it : L.items) if (itemOn(it, L.floors[sel.i])) { it.p.x += dx; it.p.y += dy; }
+        }
         if (sel.k == Sel::START) { L.start.x += dx; L.start.y += dy; }
         if (sel.k == Sel::EXIT) { L.exit.x += dx; L.exit.y += dy; }
         else if (sel.k == Sel::FLOOR) for (auto& p : L.floors[sel.i].pts) { p.x += dx; p.y += dy; }
@@ -472,10 +530,12 @@ struct App {
             setStatus("Code lock: 9 / 0 buttons, - / = code length, X what it opens (a lift appears or a wall goes)");
             break;
         }
-        case T_BOOST: case T_FUEL: {
-            pushUndo(); Item it; it.type = tool == T_BOOST ? ITEM_BOOST : ITEM_FUEL; float y;
-            it.p = floorBelow(w, 120, y) ? Vec2{ws.x, y - 12} : w;
-            L.items.push_back(it); changed(); break;
+        case T_BOOST: case T_FUEL: {                                   // (it sits on the floor under the pointer, as in Sammy)
+            pushUndo(); Item it; it.type = tool == T_BOOST ? ITEM_BOOST : itemType; float y;
+            QR b0 = itemBox(Item{it.type, {0, 0}}); float h = (float)(b0.b - b0.t);
+            it.p = floorBelow(w, 200, y) ? Vec2{ws.x, std::round(y) - h / 2} : w;
+            L.items.push_back(it); changed(); sel = {Sel::ITEM, (int)L.items.size() - 1, -1};
+            setStatus(std::string(itemLabel(it.type)) + " placed - " + itemAbout(it.type)); break;
         }
         case T_PAD: {
             float y; Pad p; p.p = floorBelow(w, 120, y) ? Vec2{ws.x, y} : w;
@@ -493,6 +553,7 @@ struct App {
             else if (e.type == 21) e.y = 0;                                                                       // icicles hang from the top
             else e.y = std::round(w.y - bh / 2.0f);
             if (e.type == 20) e.wA = (int)e.y;
+            L.build(); fitWalk(e, false);                           // (a red bird / somersaulter walks its whole floor)
             L.enemies.push_back(e); changed(); sel = {Sel::ENEMY, (int)L.enemies.size() - 1, -1};
             setStatus(std::string(in->name) + " placed - " + in->about);
             break;
@@ -517,13 +578,19 @@ struct App {
         pressing = false; signClick = false;
         if (dragging) {
             dragging = false;
-            if (dragMoved) { undo.push_back(dragUndo); redo.clear(); changed(); }
+            if (dragMoved) {
+                if (sel.k == Sel::ENEMY && sel.i < (int)L.enemies.size()) { settleEnemy(L.enemies[sel.i]); fitWalk(L.enemies[sel.i], false); }
+                if (sel.k == Sel::FLOOR || sel.k == Sel::POINT) fitAllWalks(true);   // (a shorter floor: shorter walks)
+                if (sel.k == Sel::ITEM && sel.i < (int)L.items.size()) settleItem(L.items[sel.i]);
+                undo.push_back(dragUndo); redo.clear(); changed();
+            }
         }
     }
 
-    enum { B_ENEMY0 = 300, B_TOOL0 = 100, B_PLAY = 1, B_SAVE, B_NEW, B_PREV, B_NEXT, B_RENAME, B_UNDO, B_REDO, B_SNAP, B_SMOOTH, B_HELP, B_FOLDER, B_BG, B_TILES };
+    enum { B_ITEM0 = 400, B_ENEMY0 = 300, B_TOOL0 = 100, B_PLAY = 1, B_SAVE, B_NEW, B_PREV, B_NEXT, B_RENAME, B_UNDO, B_REDO, B_SNAP, B_SMOOTH, B_HELP, B_FOLDER, B_BG, B_TILES };
     void pressButton(int id) {
         if (id >= B_TOOL0 && id < B_TOOL0 + T_COUNT) { selectTool((Tool)(id - B_TOOL0)); return; }
+        if (id >= B_ITEM0 && id < B_ITEM0 + kItemPaletteN) { itemType = kItemPalette[id - B_ITEM0]; if (tool != T_FUEL) selectTool(T_FUEL); return; }
         if (id >= B_ENEMY0 && id < B_ENEMY0 + kEnemyTypeCount) { enemyType = kEnemyTypes[id - B_ENEMY0].type; if (tool != T_ENEMY) selectTool(T_ENEMY); return; }
         switch (id) {
         case B_PLAY: if (playing) stopPlay(); else startPlay(false); break;
@@ -542,7 +609,10 @@ struct App {
         case B_TILES: pushUndo(); L.tiles = L.tiles % 5 + 1; changed(); break;
         }
     }
-    void nextBackground() { pushUndo(); L.background = L.background % 10 + 1; dirty = true; setStatus("Background " + std::to_string(L.background) + " (Sammy uses 1 for levels 1-5, 2 for 6-10, then one per ten levels)"); }
+    void nextBackground(int step = 1) {                         // 1-10 Sammy's own, 11-32 Quagmire 3's
+        pushUndo(); L.background = (L.background - 1 + step + kBackgroundCount) % kBackgroundCount + 1; dirty = true;
+        const char* nm = Look::backgroundName(L.background);
+        setStatus("Background " + std::to_string(L.background) + (*nm ? std::string(": ") + nm + " (Quagmire 3's own)" : std::string(" (Sammy's own: he uses 1 for levels 1-5, 2 for 6-10, then one per ten levels)"))); }
     void smoothSel() {
         if (sel.k != Sel::FLOOR && sel.k != Sel::POINT) { setStatus("Select a floor first, then press M to smooth it"); return; }
         pushUndo(); smooth(L.floors[sel.i].pts); sel = {Sel::FLOOR, sel.i, -1}; changed(); setStatus("Floor smoothed");
@@ -606,7 +676,7 @@ struct App {
         case SDLK_m: smoothSel(); break;
         case SDLK_g: snap = !snap; setStatus(snap ? "Snap to grid on (10 px)" : "Snap to grid off"); break;
         case SDLK_l: showTrail = !showTrail; break;
-        case SDLK_k: nextBackground(); break;
+        case SDLK_k: nextBackground(shift ? -1 : 1); break;   // (Shift+K: back)
         case SDLK_x: if (sel.k == Sel::ENEMY) { pushUndo(); L.enemies[sel.i].face = L.enemies[sel.i].face ? 0 : 1; changed(); }
             else if (sel.k == Sel::LIFT) {                                 // across <-> up and down (the travel goes with it)
                 pushUndo(); Lift& d = L.lifts[sel.i]; QR b = liftBox(d); int before = d.horiz ? b.l - d.lo : b.t - d.lo, after = d.horiz ? d.hi - b.r : d.hi - b.b;
@@ -635,7 +705,14 @@ struct App {
                 L.lock.kinds = (int)c.size(); changed(); }
             break;
         case SDLK_MINUS: case SDLK_EQUALS:
-            if (sel.k == Sel::ENEMY) { pushUndo(); auto& e = L.enemies[sel.i]; e.wA += k == SDLK_MINUS ? -1 : 1; if (e.type == 3) e.wA = std::max(2, e.wA); changed(); }
+            if (sel.k == Sel::ITEM && L.items[sel.i].type != ITEM_BOOST) {   // a placed item: what it is (it stays on its floor)
+                pushUndo(); Item& it = L.items[sel.i]; QR b = itemBox(it); int i = 0; while (i < kItemPaletteN && kItemPalette[i] != it.type) i++;
+                it.type = kItemPalette[(i + (k == SDLK_MINUS ? kItemPaletteN - 1 : 1)) % kItemPaletteN];
+                QR b2 = itemBox(it); it.p.y += (float)(b.b - b2.b); changed(); setStatus(std::string(itemLabel(it.type)) + " - " + itemAbout(it.type)); }
+            else if (tool == T_FUEL && sel.k != Sel::ENEMY && sel.k != Sel::LIFT && sel.k != Sel::WALL && sel.k != Sel::BAR) {
+                int i = 0; while (i < kItemPaletteN && kItemPalette[i] != itemType) i++; itemType = kItemPalette[(i + (k == SDLK_MINUS ? kItemPaletteN - 1 : 1)) % kItemPaletteN]; }
+            else if (sel.k == Sel::ENEMY) { pushUndo(); auto& e = L.enemies[sel.i]; e.wA += k == SDLK_MINUS ? -1 : 1; if (e.type == 3 || e.type == 1) e.wA = std::max(2, e.wA);
+                Enemy t = e; if (fitWalk(t, true)) { e.wA = t.wA; setStatus("That's as far as its floor goes"); } changed(); }
             else if (sel.k == Sel::LIFT) {                                  // how far it travels: 10 px more or less at each end
                 pushUndo(); Lift& d = L.lifts[sel.i]; QR b = liftBox(d); int st = k == SDLK_MINUS ? -10 : 10;
                 int a0 = d.horiz ? b.l : b.t, a1 = d.horiz ? b.r : b.b, top = d.horiz ? kLevelW : kLevelH;
@@ -787,7 +864,7 @@ struct App {
         if (!canvas) { SDL_FRect d{fx, fy, kLevelW * fs_, kLevelH * fs_}; SDL_RenderCopyF(ren, look.screen, nullptr, &d); return; }
         SDL_SetRenderTarget(ren, canvas); SDL_RenderSetScale(ren, 1, 1); SDL_RenderSetClipRect(ren, nullptr);
         SDL_SetRenderDrawColor(ren, 0, 0, 0, 255); SDL_RenderClear(ren);
-        char nm[8]; snprintf(nm, sizeof nm, "bg%d", std::max(1, std::min(10, L.background))); int bi = look.sheet(nm);
+        char nm[8]; snprintf(nm, sizeof nm, "bg%d", std::max(1, std::min(kBackgroundCount, L.background))); int bi = look.sheet(nm);
         if (bi >= 0 && look.tex[bi]) {
             int tw = look.tw[bi], th = look.th[bi];
             for (int y = 0; y < kLevelH; y += th) for (int x = -((kSideX + tw - 1) / tw) * tw; x < kLevelW + kSideX; x += tw) {
@@ -981,6 +1058,18 @@ struct App {
                 g.rect(sx(a) - 1, sy(y) - 4, 2, 8, c); g.rect(sx(b) - 1, sy(y) - 4, 2, 8, c);
             }
             if (sel.k == Sel::ENEMY) { QR b = enemyBox(L.enemies[sel.i]); g.frame(sx(b.l) - 2, sy(b.t) - 2, (b.r - b.l) * fs_ + 4, std::max(4, b.b - b.t) * fs_ + 4, C_SEL, 2); }
+            if (sel.k == Sel::ENEMY || hov.k == Sel::ENEMY) {           // how far it goes along its floor (red: past an end)
+                const Enemy& e = L.enemies[sel.k == Sel::ENEMY ? sel.i : hov.i];
+                const int t = e.type; bool walker = t == 3 || t == 1 || t == 12 || t == 23 || t == 22 || t == 19 || t == 15;   // (the ones that walk a floor)
+                std::vector<Plat> plats, bars; std::vector<QR> walls; if (walker) patrolWorld(plats, bars, walls);
+                int l, r, fl, fr;
+                if (walker && enemyPatrol(e, plats, &bars, &walls, l, r, fl, fr) && r - l > (placedBox(e).r - placedBox(e).l) + 2) {
+                    QR b = enemyBox(e); int half = (placedBox(e).r - placedBox(e).l) / 2;
+                    bool off = fr > fl && (l + half < fl || r - half > fr);
+                    float yy = sy(b.b) + 4; Col c = off ? C_RED : C_YELLOW;
+                    g.line(sx(l), yy, sx(r), yy, 2, c, false); g.line(sx(l), yy - 4, sx(l), yy + 4, 2, c, false); g.line(sx(r), yy - 4, sx(r), yy + 4, 2, c, false);
+                }
+            }
             if (hov.k == Sel::ENEMY) { QR b = enemyBox(L.enemies[hov.i]); g.frame(sx(b.l) - 3, sy(b.t) - 3, (b.r - b.l) * fs_ + 6, std::max(4, b.b - b.t) * fs_ + 6, tool == T_ERASE ? C_RED : C_YELLOW, 2); }
             if (sel.k == Sel::PAD) for (auto& p : L.pads) if (p.pair == L.pads[sel.i].pair) g.frame(sx(p.p.x - 23), sy(p.p.y - 14), 46 * fs_, 16 * fs_, C_SEL, 2);
             if (sel.k == Sel::START) g.ring(sx(L.start.x), sy(L.start.y - 18), 20 * fs_, 2, C_SEL);
@@ -1062,6 +1151,30 @@ struct App {
         for (int t = 0; t < T_COUNT; t++) { if (t == T_BOOST && !P.momentum) continue; button(x + col * (hw + 8), y, hw, 28, B_TOOL0 + t, kToolName[t], tool == t, kToolKey[t], sw[t]); if (col) y += 32; col ^= 1; }
         if (col) y += 32;
         y += 6;
+        if (tool == T_FUEL) {                                              // picture palette of Sammy's items
+            g.text("ITEMS", x, y, 11, C_MUTED, true); y += 18;
+            const int cols = 4; float cw = (w - (cols - 1) * 6) / cols, ch = 44;
+            for (int i = 0; i < kItemPaletteN; i++) {
+                float cx = x + (i % cols) * (cw + 6), cy = y + (i / cols) * (ch + 6);
+                bool on = kItemPalette[i] == itemType, hov = mx >= cx && my >= cy && mx < cx + cw && my < cy + ch;
+                g.roundRect(cx, cy, cw, ch, 5, on ? rgb(0x2c3242) : hov ? rgb(0x232733) : rgb(0x1d2029));
+                if (on) g.frame(cx, cy, cw, ch, C_YELLOW);
+                static const char* kShort[kItemPaletteN] = {"+60", "full", "life", "5000", "-45", "deadly", "half pts", "0 pts", "ammo 5", "ammo 3", "fuel", "invinc."};
+                look.itemIcon(kItemPalette[i], cx + 3, cy + 3, cw - 6, ch - 20);
+                float tw = g.textWidth(kShort[i], 10); g.text(kShort[i], cx + (cw - tw) / 2, cy + ch - 15, 10, i < 4 ? C_GOAL : i < 8 ? C_RED : C_MUTED);
+                buttons.push_back({{cx, cy, cw, ch}, B_ITEM0 + i});
+            }
+            y += ((kItemPaletteN + cols - 1) / cols) * (ch + 6) + 4;
+            g.text(itemLabel(itemType), x, y, 15, C_TEXT, true); y += 20;
+            g.textWrap(itemAbout(itemType), x, y, w, 12, C_MUTED); y += 36;
+            return;
+        }
+        if (sel.k == Sel::ITEM) {                                          // the selected item
+            g.text("SELECTED ITEM", x, y, 11, C_MUTED, true); y += 18;
+            g.text(itemLabel(L.items[sel.i].type), x, y, 14, C_TEXT, true); y += 20;
+            g.textWrap(itemAbout(L.items[sel.i].type), x, y, w, 12, C_MUTED); y += 34;
+            if (L.items[sel.i].type != ITEM_BOOST) { g.text("- / = changes what it is", x, y, 12, C_MUTED); y += 24; }
+        }
         if (tool == T_ENEMY) {                                             // picture palette of every enemy
             g.text("ENEMIES", x, y, 11, C_MUTED, true); y += 18;
             const int cols = 4; float cw = (w - (cols - 1) * 6) / cols, ch = 46;
@@ -1161,7 +1274,7 @@ struct App {
             case T_SIGN: hint = "Click above a floor for a sign, then type its message. Q next to it in play shows it. Selected: R edits, 9 / 0 colour."; break;
             case T_LOCK: hint = "Click above a floor for the code lock. Selected: 9 / 0 buttons, - / = code length, X what it opens."; break;
             case T_BOOST: hint = "Click to place a boost item: top speed for a few seconds."; break;
-            case T_FUEL: hint = "Click to place a fuel can: +450 gas for the rotor (Q)."; break;
+            case T_FUEL: hint = "Pick an item in the panel (or - / =), then click to place it on a floor. Sammy ducks to pick it up."; break;
             case T_PAD: hint = padPending >= 0 ? "Now click where this pad leads. Esc cancels." : "Click above a floor for one teleporter, then for its partner. Q under one takes Sammy to the other."; break;
             case T_ENEMY: hint = "Pick an enemy in the panel, then click to place it on a floor. X turns it round."; break;
             case T_ERASE: hint = "Click anything to remove it."; break;
@@ -1262,6 +1375,8 @@ struct App {
                 SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, kLevelW, kLevelH, 32, SDL_PIXELFORMAT_ARGB8888);
                 SDL_RenderReadPixels(ren, nullptr, SDL_PIXELFORMAT_ARGB8888, s->pixels, s->pitch); SDL_SaveBMP(s, f.c_str()); SDL_FreeSurface(s);
                 SDL_SetRenderTarget(ren, nullptr);
+            } else if (c == "things") { for (auto& e : L.enemies) printf("enemy %d at %.0f,%.0f\n", e.type, e.x, e.y); for (auto& it : L.items) { QR b = itemBox(it); printf("item %s box %d %d %d %d\n", itemLabel(it.type), b.l, b.t, b.r, b.b); }
+                for (auto& f : sam.foes) printf("foe %d r %d %d %d %d\n", f.type, f.r.l, f.r.t, f.r.r, f.r.b); fflush(stdout);
             } else if (c == "print") { std::string rest; std::getline(ls, rest); printf("%s | playing=%d won=%d dead=%d x=%.0f y=%.0f gas=%d floors=%zu items=%zu pads=%zu dirty=%d file=%s\n", rest.c_str(), playing, sam.won, sam.dead, sam.x, sam.y, sam.gas, L.floors.size(), L.items.size(), L.pads.size(), dirty, files.empty() ? "" : files[cur].filename().string().c_str()); fflush(stdout); }
             else if (c == "quit") { quit = true; return; }
         }

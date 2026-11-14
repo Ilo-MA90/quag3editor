@@ -34,7 +34,7 @@ OrigLevel buildOrig(const Level& L, int lvl) {
     OrigLevel o; Emit e{o.code};
     auto problem = [&](const std::string& s) { o.problems.push_back(s); };
     // floors -> platforms: floor i is platform i+1 (9 and 10 are Sammy's own: under and over the screen)
-    std::vector<int> py(65, -99999);
+    std::vector<int> py(65, -99999), px1(65, 0), px2(65, -1);
     o.platOf.assign(L.floors.size(), -1);
     for (size_t i = 0; i < L.floors.size(); i++) {
         const Floor& f = L.floors[i]; int np = (int)i + 1;
@@ -42,7 +42,7 @@ OrigLevel buildOrig(const Level& L, int lvl) {
         for (auto& p : f.pts) { if (std::fabs(p.y - y0) > 0.01f) flat = false; l = std::min(l, p.x); r = std::max(r, p.x); }
         if (!flat) { problem("floor " + std::to_string(np) + " slopes (Sammy's floors are flat)"); continue; }
         if (np > 8) { problem("more than 8 floors (Sammy has room for 8)"); continue; }
-        o.platOf[i] = np; py[np] = R(y0);
+        o.platOf[i] = np; py[np] = R(y0); px1[np] = R(l); px2[np] = R(r);
         if (f.traps.size() > 3) problem("floor with more than 3 trapdoors");
         e.word(np); e.word(R(l)); e.word(R(r)); e.word(R(y0)); e.byte(f.style);
         for (int k = 0; k < 3; k++) e.word(k < (int)f.traps.size() ? R(f.traps[k]) : 0);
@@ -118,16 +118,16 @@ OrigLevel buildOrig(const Level& L, int lvl) {
         if (p < 0) { problem("a sign is not over a floor"); continue; }
         e.word((int)i + 1); e.word((int)i + 1); e.word(g.type); e.word(p); e.word(R(g.x)); e.call(J_SIGN);
     }
-    // items: Sammy's fuel can is type 12 (its box: x .. x+11, 9 high, sitting on the platform)
+    // items: Sammy's own (his item type, its left edge, the platform it sits on: CODE 5 $2BD2)
     int ni = 0;
     for (size_t i = 0; i < L.items.size(); i++) {
-        const Item& it = L.items[i];
-        if (it.type != ITEM_FUEL) { problem("a boost item (Sammy has none: only fuel cans)"); continue; }
-        int l = R(it.p.x - 5.5f), t = R(it.p.y - 4.5f);
-        int p = -1; for (int q = 1; q <= 8 && p < 0; q++) if (py[q] == t + 9) p = q;
-        if (p < 0) { problem("a fuel can not sitting on a floor"); continue; }
+        const Item& it = L.items[i]; int n = sammyItemNo(it.type);
+        if (!n) { problem("a boost item (Sammy has none)"); continue; }
+        QR b = itemBox(it);
+        int p = -1; for (int q = 1; q <= 8 && p < 0; q++) if (py[q] == b.b && px1[q] <= b.l + (b.r - b.l) / 2 && b.l + (b.r - b.l) / 2 <= px2[q]) p = q;
+        if (p < 0) { problem(std::string(itemLabel(it.type)) + " not sitting on a floor"); continue; }
         if (++ni > 12) { problem("more than 12 items"); break; }
-        e.word(ni); e.word(12); e.word(l); e.word(p); e.call(J_ITEM);
+        e.word(ni); e.word(n); e.word(b.l); e.word(p); e.call(J_ITEM);
     }
     // enemies: slots 2..7, or 1..7 for seven (Quagmire 3 numbers them so), each present (chance 100)
     o.foeSlot.assign(L.enemies.size(), -1);

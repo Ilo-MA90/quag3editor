@@ -10,8 +10,12 @@ The Mac app opens in the editor. Press **P** to play the level you are editing, 
 The level is drawn at Sammy's own 640 x 480 with Sammy's own art, taken from the original game's resources and
 built into the program (`src/sammy_art.inc`, made by `tools/make_sammy_art.py`):
 the robot and all its frames (rolling, setting off, turning round, jumping, ducking, throwing, rotor),
-the level backgrounds (10, picked per level with **K**), the status bar (health, gas, lives, rocks),
+the level backgrounds (Sammy's 10, picked per level with **K**), the status bar (health, gas, lives, rocks),
 the teleporter domes (start and exit), the fuel can, the rocks, the lock buttons, the signs and Sammy's arm.
+Backgrounds 11 to 32 are Quagmire 3's own tiles (Redwood bark through Blood moon heath). They live in
+`art/backgrounds/` and are built into the program as `src/q3_backgrounds.inc` by `tools/make_q3_backgrounds.py`;
+to add more, drop new `Q3_bgNN_name_tile.png` files there, run the script and raise `kBackgroundCount` in
+`src/world.h`. The status line under the level shows the background's number and name.
 Floors, walls and lifts are drawn with Sammy's five platform tile sets (red and white, grey metal, wood, neon,
 stone), one per level: **Y** in the editor (or the Platforms button) picks it. Floors are 8 px deep under their top,
 pieced together as Sammy does (a left end, middle pieces, a right end); on a sloping or curved floor each column of
@@ -134,6 +138,25 @@ bends down for it. Items that enemies drop do what they do in Sammy (health, roc
 
 The boost item has no Sammy picture, so it uses Sammy's potion bottle for now.
 
+## Items
+
+The **Items** tool (U) places Sammy's own items, picked from pictures in the panel (or - / =; - / = also changes a
+selected item). They sit on a floor; Sammy ducks over one to pick it up. As in Sammy, the good potions all look alike
+and so do the bad ones, so the player can't tell which is which:
+
+- good potions: health +60, full health, an extra life, 5000 points
+- bad potions: health -45, deadly (health 0), score halved, score to 0
+- ammo +5, ammo +3 (20 rocks at most), fuel can (450 gas), invincibility
+
+Sammy has room for 12 items in a level. They are checked against the original side by side.
+
+An enemy that walks a set distance (the red bird's walk length, the somersaulter's flips each way: Sammy's enemies
+don't know where floors end, his levels set these to fit) gets the length of its floor when it is placed or moved, and
+can't be set longer. The yellow line under a selected enemy shows how far it goes (red: past the end of its floor).
+Opening an older level shortens any walk that went past a floor's end, and puts down items that floated just above
+a floor. Enemies and items moved with the mouse land on the floor under them, and a floor moved carries what stands
+on it.
+
 ## Play-test controls (Sammy's own Mac defaults)
 
 | Key / mouse | Does |
@@ -194,7 +217,7 @@ teleporter beam, game over, picking things up).
 
 The editor's panel says, under **As in Sammy?**, whether everything in the level exists in Sammy. If not, it lists
 what doesn't (sloping floors, boost items, more than 8 floors, 5 teleporters, 5 lifts, 8 walls, 6 bars, 5 signs,
-7 enemies or 12 fuel cans, a fuel can or enemy not standing on a floor, jump grace switched on, and so on). Only a
+7 enemies or 12 items, an item or enemy not standing on a floor, jump grace switched on, and so on). Only a
 level with nothing listed can be guaranteed to play exactly as it would in Sammy.
 
 Jump grace (a jump still counting a few frames after rolling off an edge) is a Quagmire 3 extra and is **off** by
@@ -236,7 +259,7 @@ further, landing on a downhill turns the fall into speed, and the **Boost item**
 | Cmd S, Cmd N | save, new level |
 | [ and ] | previous / next level |
 | R | rename the level |
-| K | next background |
+| K / Shift K | next / previous background (1-10 Sammy's, 11-32 Quagmire 3's own) |
 | N | enemies (picture palette) |
 | X | turn the selected enemy round |
 | 9 / 0, - / = | the selected thing's settings (enemy, lift, wall, bar, sign, lock: the panel says which) |

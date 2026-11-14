@@ -89,5 +89,9 @@ bool enemyPlaceTable(int type, int w6, int& a, int& b, int& c);       // how the
 void stepFoe(Foe& f, FoeWorld& w);                       // one of Sammy's ticks (every 2nd frame)
 bool rockHitsFoe(Foe& f, const QR& rock, FoeWorld& w);   // Sammy's rock-against-enemy rules; true = rock used up
 QR placedBox(const Enemy& e);                            // the box an enemy is placed with
+// (editor) the left and right edges an enemy reaches when left to itself, and its floor's ends (0, 0: no floor)
+bool enemyPatrol(const Enemy& e, const std::vector<Plat>& plats, const std::vector<Plat>* bars, const std::vector<QR>* walls,
+                 int& l, int& r, int& floorL, int& floorR, int ticks = 1600);
+int enemyFitWalk(const Enemy& e, const std::vector<Plat>& plats, const std::vector<Plat>* bars, const std::vector<QR>* walls);   // walk setting that fills its floor (-1: none)
 bool enemyFacesRight(const Enemy& e);                    // which way it looks on the screen
 void setEnemyFacing(Enemy& e, bool right);

@@ -5,16 +5,27 @@
 #include <cmath>
 #include <vector>
 #include "sammy_art.inc"
+#include "q3_backgrounds.inc"
 #include <cstring>
 
 int Look::sheet(const char* name) const {
-    for (int i = 0; i < kArtSheetCount && i < 48; i++) if (!std::strcmp(kArtSheets[i].name, name)) return i;
+    for (int i = 0; i < kArtSheetCount && i < 96; i++) if (!std::strcmp(kArtSheets[i].name, name)) return i;
+    int n; if (std::sscanf(name, "bg%d", &n) == 1 && n > 10 && n - 11 < kQ3BackgroundCount && kArtSheetCount + n - 11 < 96) return kArtSheetCount + n - 11;   // Quagmire 3's backgrounds
     return -1;
 }
+const char* Look::backgroundName(int n) { return n > 10 && n - 11 < kQ3BackgroundCount ? kQ3Backgrounds[n - 11].name : ""; }
 
 bool Look::init(SDL_Renderer* ren) {
     r = ren;
-    for (int i = 0; i < kArtSheetCount && i < 48; i++) {
+    for (int i = 0; i < kQ3BackgroundCount && kArtSheetCount + i < 96; i++) {      // Quagmire 3's backgrounds (bg11 on)
+        const Q3Background& b = kQ3Backgrounds[i]; int k = kArtSheetCount + i;
+        tex[k] = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STATIC, b.w, b.h);
+        if (!tex[k]) return false;
+        SDL_UpdateTexture(tex[k], nullptr, b.rgb, b.w * 3);
+        SDL_SetTextureScaleMode(tex[k], SDL_ScaleModeNearest);
+        tw[k] = b.w; th[k] = b.h;
+    }
+    for (int i = 0; i < kArtSheetCount && i < 96; i++) {
         const ArtSheet& a = kArtSheets[i];
         std::vector<Uint8> px((size_t)a.w * a.h * 4);
         size_t o = 0;
@@ -46,7 +57,7 @@ void Look::blit(int sheet, int sx, int sy, int w, int h, float dx, float dy, boo
 }
 
 void Look::background(int n) {
-    char nm[8]; snprintf(nm, sizeof nm, "bg%d", std::max(1, std::min(10, n)));
+    char nm[8]; snprintf(nm, sizeof nm, "bg%d", std::max(1, std::min(kBackgroundCount, n)));
     int i = sheet(nm);
     if (i < 0 || !tex[i]) return;
     for (int y = 0; y < kLevelH; y += th[i]) for (int x = 0; x < kLevelW; x += tw[i]) { SDL_Rect d{x, y, tw[i], th[i]}; SDL_RenderCopy(r, tex[i], nullptr, &d); }
@@ -188,9 +199,32 @@ void Look::exitDome(const Level& L) {
 }
 void Look::pad(const Level& L, const Pad& p) { QR b = teleporterBox(L, p.p); blit(MISC, 0, 46, 27, 18, b.l, b.t); }
 
+// Sammy's item pictures (as he draws dropped and placed items): good potions all look alike, bad ones too
+bool Look::itemPicture(int n, int& sh, QR& src) const {
+    sh = sheet("tiles1");
+    switch (n) {
+    case 1: case 6: case 7: case 8: src = mkRect(107, 0, 112, 14); return true;
+    case 2: case 9: case 10: case 11: src = mkRect(113, 0, 118, 14); return true;
+    case 3: src = mkRect(107, 14, 117, 20); return true;
+    case 4: src = mkRect(107, 21, 117, 26); return true;
+    case 5: src = mkRect(107, 26, 117, 29); return true;
+    case 12: sh = ITEMS; src = mkRect(0, 64, 11, 73); return true;
+    case 13: sh = MISC; src = mkRect(38, 32, 45, 45); return true;
+    }
+    return false;
+}
 void Look::item(const Item& it, Uint8 a) {
-    if (it.type == ITEM_FUEL) blit(ITEMS, 0, 64, 11, 9, it.p.x - 5.5f, it.p.y - 4.5f, false, a);   // Sammy's fuel can
-    else blit(MISC, 38, 32, 7, 13, it.p.x - 3.5f, it.p.y - 6.5f, false, a);                          // boost: Sammy's potion bottle for now
+    int n = sammyItemNo(it.type); if (!n) n = 13;                   // (the boost: Sammy's potion bottle, for now)
+    int sh; QR src; if (!itemPicture(n, sh, src)) return;
+    QR b = itemBox(it); piece(sh, src, mkRect(b.l, b.b - (src.b - src.t), b.l + (src.r - src.l), b.b), a);
+}
+void Look::itemIcon(int type, float x, float y, float w, float h) {
+    int n = sammyItemNo(type); if (!n) n = 13;
+    int sh; QR src; if (!itemPicture(n, sh, src) || sh < 0) return;
+    float sw = (float)(src.r - src.l), shh = (float)(src.b - src.t), k = std::floor(std::min(3.0f, std::min(w / sw, h / shh)));
+    if (k < 1) k = 1;
+    SDL_Rect s{src.l, src.t, (int)sw, (int)shh}; SDL_FRect d{x + (w - sw * k) / 2, y + (h - shh * k) / 2, sw * k, shh * k};
+    SDL_RenderCopyF(r, tex[sh], &s, &d);
 }
 
 // Sammy's robot frames on sheet 137 (facing right; the game mirrors them for left), as the original draws them.
@@ -282,22 +316,13 @@ void Look::enemy(const Enemy& e, const std::vector<Plat>& plats, Uint8 a) {
 }
 // items dropped by enemies (Sammy's item pictures are in the platform tile set)
 void Look::drops(const Sammy& s) {
-    int sh = sheet("tiles1");
     for (auto& d : s.drops) {
         if (!d.on) continue;
-        QR src;
-        switch (d.type) {
-        case 1: case 6: case 7: case 8: src = mkRect(107, 0, 112, 14); break;
-        case 2: case 9: case 10: case 11: src = mkRect(113, 0, 118, 14); break;
-        case 3: src = mkRect(107, 14, 117, 20); break;
-        case 4: src = mkRect(107, 21, 117, 26); break;
-        case 5: src = mkRect(107, 26, 117, 29); break;
-        case 12: { QR b = dropBox(12, d.x, d.y); blit(ITEMS, 0, 64, 11, 9, b.l, b.t); continue; }
-        default: { QR b = dropBox(13, d.x, d.y); blit(MISC, 38, 32, 7, 13, b.l, b.t); continue; }
-        }
+        QR src; int ps;
+        if (!itemPicture(d.type, ps, src)) itemPicture(13, ps, src);
         QR b = dropBox(d.type, d.x, d.y);                              // Sammy places it by its left edge, on the floor
         int w = src.r - src.l, h = src.b - src.t, x = b.l, y = b.b - h;
-        piece(sh, src, mkRect(x, y, x + w, y + h));
+        piece(ps, src, mkRect(x, y, x + w, y + h));
     }
 }
 void Look::enemyIcon(int type, float x, float y, float w, float h) {

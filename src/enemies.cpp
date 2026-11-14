@@ -1577,3 +1577,40 @@ Foe makeFoe(const Enemy& e, int slot, const std::vector<Plat>& plats, const std:
     if (!f.plat.on) { f.plat.on = true; f.plat.l = 0; f.plat.r = 640; f.plat.y = (short)(py); f.plat.floor = -1; }
     return f;
 }
+
+// ---------- for the editor: where an enemy goes when left to itself ----------
+// Sammy's enemies don't know where their floor ends: the red bird walks a set number of steps and the somersaulter a
+// set number of flips each way (the level says how many), so in Sammy's own levels those numbers fit the floor. This
+// plays the enemy on its own (Sammy far away) and gives the left and right edges it reaches, and its floor's ends.
+bool enemyPatrol(const Enemy& e, const std::vector<Plat>& plats, const std::vector<Plat>* bars, const std::vector<QR>* walls,
+                 int& l, int& r, int& floorL, int& floorR, int ticks) {
+    int arg = enemyPlatArg(e, plats, bars, walls);
+    floorL = floorR = 0;
+    if (arg >= 1 && !rawPlace(e.type) && e.type != 18 && e.type != 17 && e.type != 20) { Plat p = platformNo(plats, arg); if (p.on) { floorL = p.l; floorR = p.r; } }
+    std::vector<Foe> one{makeFoe(e, 2, plats, bars, walls)};
+    std::vector<QR> none; std::vector<RockView> rocks; std::vector<LiftRT> lrt;
+    int health = 131, gas = 0, lives = 3, ammo = 0; long score = 0;
+    FoeWorld w; w.sam = mkRect(-2000, -2000, -1990, -1990); w.health = &health; w.score = &score; w.gas = &gas; w.lives = &lives; w.ammo = &ammo;
+    w.sState = 1; w.lifts = &none; w.liftsRT = &lrt; w.walls = &none; w.wallsNo = walls ? walls : &none; w.plats = &plats; w.rocks = &rocks; w.foes = &one;
+    l = 99999; r = -99999;
+    for (int t = 0; t < ticks; t++) {
+        Foe& f = one[0]; if (!f.on) break;
+        stepFoe(f, w); w.sounds.clear(); w.drops.clear();
+        if (f.on && f.r.r > f.r.l && f.r.b > f.r.t) { l = std::min(l, (int)f.r.l); r = std::max(r, (int)f.r.r); }
+    }
+    return l <= r;
+}
+// the red bird's walk length / the somersaulter's flips each way that take it along its whole floor without going
+// past an end (its middle stays over the floor); -1 if it has no such setting or no floor
+int enemyFitWalk(const Enemy& e0, const std::vector<Plat>& plats, const std::vector<Plat>* bars, const std::vector<QR>* walls) {
+    if (e0.type != 3 && e0.type != 1) return -1;
+    int best = -1;
+    for (int n = 2; n <= 80; n++) {
+        Enemy e = e0; e.wA = n; int l, r, fl, fr;
+        if (!enemyPatrol(e, plats, bars, walls, l, r, fl, fr, 1600) || fr <= fl) return best;
+        int half = (int)(placedBox(e).r - placedBox(e).l) / 2;
+        if (l + half < fl || r - half > fr) break;                     // (it only goes further with a bigger number)
+        best = n;
+    }
+    return best;
+}
