@@ -700,7 +700,7 @@ static void states(const Level& L, Sammy& s, const Params& P) {
         }
         break;
     case 41:                                                      // standing up again
-      for (int rep = s.isTwin ? 2 : 1; rep > 0 && s.st == 41; rep--) {   // (a red twin stands up twice as fast)
+      for (int rep = s.isTwin ? 6 : 1; rep > 0 && s.st == 41; rep--) {   // (a red twin stands up all at once)
         switch (s.sub) {
         case 2: SFR(s, 1, kStand, 0, -2, 0, 0); s.st = 0; break;
         case 3: SFR(s, 2, 99, 94, 111, 136, 0, -3, 0, 0); break;

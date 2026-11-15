@@ -335,10 +335,10 @@ static void rotorOff(Sammy& s);
 static void throwRock(Sammy& s);
 // ---------- Quagmire 3's red twin ----------
 // A second robot with Sammy's own movement, run with the player's keys mirrored (left for right; up, down, the aim,
-// jumping and throwing as they are). It rolls a little faster, stands up from a duck twice as fast, and its rocks
-// fly faster and hurt. The robots can't pass through each other, and touching it hurts. The player's rocks stun it
+// jumping and throwing as they are). It rolls as fast as Sammy but stands up from a duck all at once, and its rocks
+// fly faster and kill. The robots can't pass through each other, and touching it hurts. The player's rocks stun it
 // for a moment; falling off the level, it beams back in where it started; only a zapper beam (an electric beam
-// enemy) gets rid of it for good.
+// enemy) gets rid of it, until Sammy loses a life.
 static void placeTwin(const Level& L, Sammy& t) {
     rotorOff(t); t.runfold = false; t.rsub = 0; t.rst = 0;
     placeSammy(L, t, t.twinAt);
@@ -356,7 +356,6 @@ static void makeTwins(const Level& L, Sammy& s) {
         Sammy t; t.isTwin = true; t.twinIdx = (int)i; t.rng = 1;
         t.twinAt = {(float)(std::lround(e.x) + 7.5f), (float)(std::lround(e.y) + 44)};
         t.twinFace = enemyFacesRight(e) ? 1 : 0;
-        t.twinDmg = std::max(0, e.w6); t.speedK = std::max(50, std::min(200, e.wA)) / 100.0f;
         placeTwin(L, t);
         s.twins.push_back(t);
     }
@@ -641,7 +640,9 @@ static void loseLife(const Level& L, Sammy& s) {
     s.ammo = kAmmoStart; s.aim = 2; s.health = kHealthMax; s.dieFlag = false; s.gas = gas;
     s.mult = 1; s.fracX = 0; s.boost = 0;
     s.armUp = false; s.onBar = false; s.invinc = false; s.invT = 0;   // (CODE 2 $5322-$5386)
-    for (auto& t : s.twins) if (!t.twinZap) { placeTwin(L, t); t.shots.clear(); }   // (the red twins start again too)
+    // the red twins start again too, zapped ones included (so the puzzle has to be solved in one life)
+    for (auto& f : s.foes) if (f.type == kTwinType) f.killed = false;
+    makeTwins(L, s);
 }
 
 // the red twins' tick, after Sammy's own keys and moves (the lifts haven't moved yet: each twin rides its own copy)
@@ -699,7 +700,7 @@ static void twinRocks(const Level& L, Sammy& s) {
         for (size_t i = 0; i < t.shots.size() && i < 5; i++) t.rockAge[i] = t.shots[i].age;
         for (auto& sh : t.shots) {
             if (!sh.on || sh.st >= 1000) continue;
-            if (sectT(mkRect(s.r.l + 4, s.r.t, s.r.r - 4, s.r.b), sh.r) && s.st != 1 && s.st != 55 && !s.invinc) { s.health -= t.twinDmg; breakUp(sh); }
+            if (sectT(mkRect(s.r.l + 4, s.r.t, s.r.r - 4, s.r.b), sh.r) && s.st != 1 && s.st != 55 && !s.invinc) { s.health = 0; breakUp(sh); }   // (one hit kills)
         }
         for (auto& sh : s.shots) {
             if (!sh.on || sh.st >= 1000 || t.twinZap || t.st == 30) continue;

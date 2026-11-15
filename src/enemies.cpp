@@ -38,7 +38,7 @@ const EnemyInfo kEnemyTypes[] = {
     {24, "Bomber",          "pic211",  0,   0, 40,  8,   1,   0, "",                "",                   0, 40,  8, false, false, "flies over and drops bombs"},
     {16, "Red demon",       "pic195", 30,   0, 29, 47,   2,  10, "hits to destroy", "fireball speed",     0, 29, 47, false, true,  "appears near Sammy and throws homing fire"},
     { 6, "Nest flyers",     "pic152", 17,   0, 13,  9,  30,   2, "range",           "nest picture (1-3)", -9, 13,  9, true,  true,  "little flyers come out of a nest"},
-    {30, "Red twin",        "robot", 187, 49, 17, 44,  20, 125, "rock damage",     "roll speed (%)",   -44, 12, 44, true,  true,  "Quagmire 3's own: a red Sammy that moves as your mirror image; only a zapper beam beats it"},
+    {30, "Red twin",        "robot", 187, 49, 17, 44,   0,   0, "",                "",                 -44, 12, 44, true,  true,  "Quagmire 3's own: a red Sammy that moves as your mirror image; only a zapper beam beats it"},
     { 4, "Electric beam",   "pic146",  0,   0, 69, 46, 150,   3, "beam length",     "pylon style (1-3)", -47, 11, 46, true,  true,  "a beam between two posts switches on and off"},
 };
 const int kEnemyTypeCount = sizeof(kEnemyTypes) / sizeof(kEnemyTypes[0]);
