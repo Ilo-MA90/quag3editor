@@ -634,7 +634,9 @@ static void loseLife(const Level& L, Sammy& s) {
     int gas = s.gas;
     rotorOff(s); s.runfold = false; s.rsub = 0; s.rst = 0;
     QR fr = s.fr; int face = s.face;
-    placeSammy(L, s, s.hasArrive ? s.arriveAt : L.start);             // under the teleporter he last came in by (-$8C6)
+    // Quagmire 3: a lost life always puts him back at the level's start teleporter. (Sammy put him under the
+    // teleporter he last came in by (-$8C6), so a teleporter that drops him into trouble would trap him there.)
+    placeSammy(L, s, L.start);
     s.fr = fr;                                                         // (his picture stays as it was until he is drawn again:
     if (s.face != face) { s.fr.l = (short)(397 - fr.r); s.fr.r = (short)(397 - fr.l); }   //  turned round, it is the other sheet's)
     s.ammo = kAmmoStart; s.aim = 2; s.health = kHealthMax; s.dieFlag = false; s.gas = gas;
@@ -740,12 +742,11 @@ void stepSammy(const Level& L, Sammy& s, const Params& P, const Input& in) {
             int k = s.termIdx - (L.hasExit() ? 1 : 0);
             if (k < 0) { s.won = true; s.events |= EV_GOAL; return; } // the exit: on to the next level
             if (k < (int)L.pads.size()) {
-                // a teleporter in the level: the original loads the level again (the enemies start over) and he
-                // appears under the other teleporter of the pair
+                // a teleporter in the level: he appears under the other teleporter of the pair. Quagmire 3 moves only
+                // him: the lifts, trapdoors, lock, enemies, red twins and dropped items carry on as they were. (Sammy
+                // loaded the level again, so everything around him jumped back to its start.)
                 int j = -1; for (size_t q = 0; q < L.pads.size(); q++) if ((int)q != k && L.pads[q].pair == L.pads[k].pair) j = (int)q;
                 Vec2 to = j >= 0 ? L.pads[j].p : L.pads[k].p;
-                buildContents(L, s, true);                              // (lifts, trapdoors, the lock and the enemies start over)
-                s.drops.clear();                                        // (rocks in the air fly on)
                 rotorOff(s); s.runfold = false; s.rsub = 0; s.rst = 0;
                 placeSammy(L, s, to); s.held = false;                     // (a buffered jump is kept)
                 s.mult = 1; s.fracX = 0;

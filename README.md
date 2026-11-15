@@ -84,8 +84,9 @@ The samples "015 The Code" and "016 Hang On" use them.
 As in Sammy, a level is finished by getting from the start to the exit teleporter: stand under its dome and press
 **Q**. Sammy reaches up to it, beams away (both animations are the original's), and the next level file in the
 folder starts, keeping score, lives, health, gas and rocks. Sammy arrives under the start dome. Teleporters inside a
-level come in numbered pairs and work the same way (Q under one, and he appears under the other; as in Sammy, the
-level starts over around him). Older level files with a "goal" floor still open: the middle of that floor becomes the
+level come in numbered pairs and work the same way (Q under one, and he appears under the other). Unlike Sammy, which
+loaded the level again around him, only Sammy moves: lifts, enemies, trapdoors and the lock carry on smoothly. One change from Sammy: losing a life always puts him back under the level's start
+teleporter, not under the teleporter he last came in by, so a teleporter can be used as a trap. Older level files with a "goal" floor still open: the middle of that floor becomes the
 exit.
 
 While playing, the game fills the window (Cmd+F for full screen); Esc goes back to the editor.

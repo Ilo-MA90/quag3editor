@@ -259,7 +259,24 @@ int selftest(const std::string& dir) {
         return s; };
       Sammy a = run(false); int ta = tele; Sammy b = run(true);
       check(a.won && ta == 4, "Pad Maze: through 4 teleporters to the exit (" + std::to_string(ta) + " teleports)");
-      check(b.lives < 3, "Pad Maze: the trap teleporter drops Sammy in the pit (loses a life)"); }
+      check(b.lives < 3, "Pad Maze: the trap teleporter drops Sammy in the pit (loses a life)");
+      { Level tr; tr.load("quagmire3-level 1\nstart 40 300\nfloor 20,300 220,300\nexit 610 100\nfloor 590,100 630,100\npad 1 140 300\npad 1 400 120\n");
+        Sammy n = newSammy(tr), t = newSammy(tr); bool went = false;
+        for (int f = 0; f < 3000 && t.lives == 3; f++) { Input in; float cx = (t.r.l + t.r.r) / 2.0f;
+            QR b = teleporterBox(tr, tr.pads[0].p); bool under = t.r.l + 5 < b.r && t.r.r - 5 > b.l;
+            if (!went) { in.right = !under; if (under && (t.st == 0 || t.st == 13)) in.rotorHeld = true; } (void)cx;
+            stepSammy(tr, t, P, in); if (t.events & EV_TELEPORT) went = true; }
+        check(went && t.lives == 2 && t.r.l == n.r.l && t.r.b == n.r.b, "a lost life after a trap teleporter puts Sammy back at the level's start"); }
+      // an in-level teleporter moves only Sammy: a lift and an enemy carry on just as if he had never used it
+      { Level sm; sm.load("quagmire3-level 1\nstart 40 300\nfloor 20,300 220,300\nfloor 400,300 620,300\nexit 610 100\nfloor 590,100 630,100\npad 1 140 300\npad 1 500 300\nlift 300 200 across narrow 1 100 360\nenemy 3 450 266 left 3 0\n");
+        Sammy a = newSammy(sm), c = newSammy(sm); bool went = false; int at = -1;
+        for (int f = 0; f < 900; f++) { Input in;
+            QR b = teleporterBox(sm, sm.pads[0].p); bool under = a.r.l + 5 < b.r && a.r.r - 5 > b.l;
+            if (!went) { in.right = !under; if (under && (a.st == 0 || a.st == 13)) in.rotorHeld = true; }
+            stepSammy(sm, a, P, in); if (!went && (a.events & EV_TELEPORT)) { went = true; at = f; }
+            Input none; stepSammy(sm, c, P, none); }
+        bool same = a.lifts.size() == 1 && a.lifts[0].r.l == c.lifts[0].r.l && a.foes.size() == 1 && a.foes[0].r.l == c.foes[0].r.l && a.foes[0].r.t == c.foes[0].r.t;
+        check(went && at > 0 && same, "an in-level teleporter moves only Sammy; the lifts and enemies carry on"); } }
 
     // Up and Over: fuel, rotor on, climb, fly right, press down onto the high goal; without fuel the rotor won't start
     { Plan plan = [](const Sammy& s, int, Input& in) {
