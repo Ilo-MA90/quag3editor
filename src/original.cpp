@@ -140,6 +140,7 @@ OrigLevel buildOrig(const Level& L, int lvl) {
         int a, b, c;
         const EnemyInfo* inf = enemyInfo(n.type);
         std::string who = "enemy " + std::to_string(i + 1) + " (" + (inf ? inf->name : "type " + std::to_string(n.type)) + ")";
+        if (n.type == kTwinType) { problem(who + ": Quagmire 3's own, not in Sammy"); continue; }
         if (!enemyPlaceTable(n.type, n.w6, a, b, c) && !rawY(n.type) && n.type != 21) { problem(who + ": Sammy's levels can't place this kind"); continue; }
         int arg = enemyPlatArg(n, plats, &bars, &wallsNo);
         if (arg < 0) { problem(who + (n.type == 18 ? " is not on a bar" : n.type == 17 ? " has no wall for its nest" : n.type == 20 ? " is not on the side of a wall" : " is not standing on a floor")); continue; }

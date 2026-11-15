@@ -78,6 +78,7 @@ struct FoeWorld {
     std::vector<int> drops;        // items dropped: type, x, y (three ints each)
     bool knock = false;            // a snake tripped Sammy
     void (*knockFn)(void*, struct FoeWorld&) = nullptr; void* knockArg = nullptr;   // knocks him off his bar there and then (CODE 6 $10CC)
+    const std::vector<QR>* twins = nullptr; std::vector<char>* twinZap = nullptr;   // (Quagmire 3) the red twins' boxes; set when a beam zaps one
     int boss = 0;                  // Sammy's -$16A (only the demon uses it outside the last level)
     uint32_t rng = 12345;
     int random(int n);             // Sammy's Random(n): 1..n

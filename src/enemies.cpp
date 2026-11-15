@@ -38,6 +38,7 @@ const EnemyInfo kEnemyTypes[] = {
     {24, "Bomber",          "pic211",  0,   0, 40,  8,   1,   0, "",                "",                   0, 40,  8, false, false, "flies over and drops bombs"},
     {16, "Red demon",       "pic195", 30,   0, 29, 47,   2,  10, "hits to destroy", "fireball speed",     0, 29, 47, false, true,  "appears near Sammy and throws homing fire"},
     { 6, "Nest flyers",     "pic152", 17,   0, 13,  9,  30,   2, "range",           "nest picture (1-3)", -9, 13,  9, true,  true,  "little flyers come out of a nest"},
+    {30, "Red twin",        "robot", 187, 49, 17, 44,  20, 125, "rock damage",     "roll speed (%)",   -44, 12, 44, true,  true,  "Quagmire 3's own: a red Sammy that moves as your mirror image; only a zapper beam beats it"},
     { 4, "Electric beam",   "pic146",  0,   0, 69, 46, 150,   3, "beam length",     "pylon style (1-3)", -47, 11, 46, true,  true,  "a beam between two posts switches on and off"},
 };
 const int kEnemyTypeCount = sizeof(kEnemyTypes) / sizeof(kEnemyTypes[0]);
@@ -1394,6 +1395,10 @@ static void beam(Foe& f, FoeWorld& w) {
         f.beam = true; f.beamR = mkRect(f.r.l + 2, y, f.r.l + f.w6 - 9 + 3, y + 3);
         QR hit = mkRect(f.r.l + 2, y - 1, f.r.l + f.w6 - 9, y + 1);
         if (sect(samInsetN(w), hit) && samOK(w)) kill(w);
+        if (w.twins) for (size_t i = 0; i < w.twins->size(); i++) {   // (Quagmire 3) a red twin in the beam is zapped
+            const QR& t = (*w.twins)[i];
+            if (t.r > t.l && sect(mkRect(t.l + 4, t.t, t.r - 4, t.b), hit) && w.twinZap) (*w.twinZap)[i] = true;
+        }
         if (w.foes) for (Foe& b : *w.foes) {      // bats flying through the beam fall
             if (!b.on || b.type != 7 || b.w6 == 500) continue;
             QR u = mkRect(std::min(b.r.l, b.p.l), std::min(b.r.t, b.p.t), std::max(b.r.r, b.p.r), std::max(b.r.b, b.p.b));
@@ -1496,6 +1501,7 @@ bool enemyPlaceTable(int t, int w6, int& a, int& b, int& c) {
     case 14: a = -43; b = 13; c = 43; return true; case 15: a = -32; b = 17; c = 32; return true;
     case 18: a = -6; b = 21; c = 6; return true;   case 19: a = -38; b = 20; c = 38; return true;
     case 22: a = -15; b = 27; c = 15; return true; case 23: a = -30; b = 31; c = 24; return true;
+    case 30: a = -44; b = 12; c = 44; return true;    // (Quagmire 3's red twin: Sammy's own box, standing)
     }
     return false;
 }

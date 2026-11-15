@@ -196,8 +196,15 @@ struct Sammy {
     std::vector<bool> itemsLeft;
     std::vector<Vec2> trail;
     int events = 0;                        // bit flags of things that happened this frame (for sounds later)
+    // Quagmire 3's red twin (enemy type kTwinType): a second robot, run by Sammy's own movement with the keys mirrored
+    // left for right. These fields are only used in a twin (the player's own Sammy keeps the defaults).
+    std::vector<Sammy> twins;              // the level's twins (in the player's Sammy)
+    bool isTwin = false, twinZap = false, twinGone = false;
+    int twinIdx = -1, stunT = 0, twinDmg = 20; float speedK = 1;   // its enemy's index; stunned for; rock damage; roll speed
+    Vec2 twinAt; int twinFace = 1;         // where it beams in (as a teleporter point), which way it then faces
 };
 enum { PK_FLOOR, PK_LIFT, PK_WALL, PK_BAR, PK_LADDER };
+constexpr int kTwinType = 30;              // Quagmire 3's own enemy: the red twin (not in Sammy)
 constexpr int kHealthMax = 131, kStunFrames = 142, kRespawnFrames = 45;
 enum { EV_HURT = 1024, EV_LIFE_LOST = 2048, EV_STUN = 4096, EV_FIRE = 256, EV_SHOT_HIT = 512, EV_JUMP = 1, EV_LAND = 2, EV_PICKUP = 4, EV_TELEPORT = 8, EV_ROTOR_ON = 16, EV_ROTOR_OFF = 32, EV_GOAL = 64, EV_FELL = 128 };
 

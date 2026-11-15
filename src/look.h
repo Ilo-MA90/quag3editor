@@ -31,6 +31,7 @@ struct Look {
     void item(const Item& it, Uint8 alpha = 255);
     bool itemPicture(int sammyNo, int& sheetNo, QR& src) const;      // Sammy's picture for his item 1-13
     void itemIcon(int type, float x, float y, float w, float h);     // palette picture (render target: window)
+    void tint(bool red);                                 // (Quagmire 3) draw in red, for the red twin
     void sammy(const Sammy& s, Uint8 alpha = 255);
     void sammyStanding(float x, float y, Uint8 alpha);
     void rocks(const Sammy& s);

@@ -138,6 +138,23 @@ bends down for it. Items that enemies drop do what they do in Sammy (health, roc
 
 The boost item has no Sammy picture, so it uses Sammy's potion bottle for now.
 
+## The red twin (Quagmire 3's own enemy)
+
+A second robot, Sammy in red, picked from the enemy palette (the red robot) and placed standing on a floor. It is
+not in Sammy, so the "As in Sammy?" panel lists it. It runs on Sammy's own movement, with your keys mirrored:
+left and right are swapped, while up, down, jumping, throwing and the aim are the same (it faces the other way,
+so its rocks go the mirrored way). Differences from Sammy:
+
+- it rolls a quarter faster (its second setting, roll speed in %, default 125) and stands up from a duck in
+  3 ticks instead of 6;
+- its rocks fly a quarter faster and cost you 20 health each (its first setting, rock damage);
+- the two robots can't pass through each other, and touching it costs 2 health a tick;
+- your rocks only stun it for 1.5 seconds; if it falls off the level it beams back in where it was placed;
+- only an electric beam (zapper) gets rid of it: zapped, it dies and is gone for good, even after you lose a life.
+  It can't be zapped while beaming in. When you lose a life it beams back in at its start too.
+
+It doesn't pick up items, use teleporters or the exit, or open the code lock, and the other enemies ignore it.
+
 ## Items
 
 The **Items** tool (U) places Sammy's own items, picked from pictures in the panel (or - / =; - / = also changes a

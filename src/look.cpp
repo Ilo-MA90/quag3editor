@@ -242,6 +242,9 @@ static const Blade B_SPIN[9] = {{{0, 32, 15, 7}, -2}, {{0, 24, 21, 7}, -5}, {{0,
 
 void Look::sammyStanding(float x, float y, Uint8 a) { blit(ROBOT, F_STAND.x, F_STAND.y, F_STAND.w, F_STAND.h, x - F_STAND.w / 2.0f, y - F_STAND.h, false, a); }
 
+void Look::tint(bool red) {                                         // every sheet: the robot, its arm and rotor, the rocks
+    for (int i = 0; i < 96; i++) if (tex[i]) SDL_SetTextureColorMod(tex[i], 255, red ? 50 : 255, red ? 40 : 255);
+}
 void Look::sammy(const Sammy& s, Uint8 a) {
     if (s.dead) return;
     if (s.hurtT > 0 && (s.t / 3) % 2) a = (Uint8)(a / 2);         // being hurt: flickers
@@ -299,6 +302,11 @@ void Look::foe(const Foe& f, Uint8 a) {
 }
 // an enemy in the editor: exactly as it looks on its first tick in the game
 void Look::enemy(const Enemy& e, const std::vector<Plat>& plats, Uint8 a) {
+    if (e.type == kTwinType) {                                          // the red twin: Sammy standing, in red
+        QR b = placedBox(e); tint(true);
+        blit(ROBOT, F_STAND.x, F_STAND.y, F_STAND.w, F_STAND.h, b.l + 6 - F_STAND.w / 2.0f, (float)b.b - F_STAND.h, !enemyFacesRight(e), a);
+        tint(false); return;
+    }
     Foe f = makeFoe(e, 2, plats);
     FoeWorld w; int hp = 131, gas = 0, lives = 3, ammo = 10; long score = 0;
     std::vector<RockView> none; std::vector<Foe> one;
@@ -327,11 +335,13 @@ void Look::drops(const Sammy& s) {
 }
 void Look::enemyIcon(int type, float x, float y, float w, float h) {
     const EnemyInfo* in = enemyInfo(type); if (!in) return;
+    if (type == kTwinType) { tint(true); type = -1; }                  // (drawn as below, in red)
     int sh = sheet(in->sheet); if (sh < 0) return;
     float k = std::min(w / in->fw, h / in->fh); k = k >= 1 ? std::floor(std::min(k, 3.0f)) : k;
     SDL_Rect src{in->fx, in->fy, in->fw, in->fh};
     SDL_FRect dst{x + (w - in->fw * k) / 2, y + (h - in->fh * k) / 2, in->fw * k, in->fh * k};
     SDL_RenderCopyF(r, tex[sh], &src, &dst);
+    if (type == -1) tint(false);
 }
 void Look::rocks(const Sammy& s) {                               // a rock, or the pieces of one breaking up (CODE 3 $1EF2)
     for (auto& sh : s.shots) { if (!sh.on) continue; QR f = sh.fr.r > sh.fr.l ? sh.fr : mkRect(0, 0, 4, 4); piece(MISC, f, sh.r); }

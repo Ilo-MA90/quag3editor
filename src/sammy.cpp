@@ -288,8 +288,9 @@ static void updateSpeed(const Level& L, Sammy& s, const Params& P) {
     s.mult = sp / kBase;
 }
 static int rollStep(Sammy& s) {                                  // Sammy's 4 px, scaled by the speed (exactly 4 at base speed)
-    if (std::fabs(s.mult - 1.0f) < 1e-4f) { s.fracX = 0; return 4; }
-    s.fracX += 4 * s.mult; int d = (int)std::floor(s.fracX); s.fracX -= d; return d;
+    const float m = s.mult * s.speedK;                            // (speedK: a red twin rolls a little faster)
+    if (std::fabs(m - 1.0f) < 1e-4f) { s.fracX = 0; return 4; }
+    s.fracX += 4 * m; int d = (int)std::floor(s.fracX); s.fracX -= d; return d;
 }
 
 // Quagmire 3: the point in Sammy's arc that matches leaving the floor at its angle and speed (7 = level: dy 0)
@@ -699,6 +700,7 @@ static void states(const Level& L, Sammy& s, const Params& P) {
         }
         break;
     case 41:                                                      // standing up again
+      for (int rep = s.isTwin ? 2 : 1; rep > 0 && s.st == 41; rep--) {   // (a red twin stands up twice as fast)
         switch (s.sub) {
         case 2: SFR(s, 1, kStand, 0, -2, 0, 0); s.st = 0; break;
         case 3: SFR(s, 2, 99, 94, 111, 136, 0, -3, 0, 0); break;
@@ -708,6 +710,7 @@ static void states(const Level& L, Sammy& s, const Params& P) {
         case 7: SFR(s, 6, 147, 94, 159, 120, 0, -3, 0, 0); break;
         default: SFR(s, 1, kStand, 0, 0, 0, 0); s.st = 0; break;
         }
+      }
         break;
     case 46:                                                      // no gas for the rotor: a shrug
         switch (s.sub) {

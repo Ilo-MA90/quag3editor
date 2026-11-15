@@ -1,6 +1,7 @@
 // Quagmire 3 self-test: plays the sample levels with scripted buttons and checks the results.
 // Run:  quagmire3 --selftest <levels folder>     (prints PASS/FAIL lines, exit code 0 when all pass)
 #include "world.h"
+#include "original.h"
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
@@ -327,6 +328,35 @@ int selftest(const std::string& dir) {
       for (int i = 0; i < 30; i++) { Input in; stepSammy(m, v, P, in); }
       stepSammy(m, v, P, fire); float lowest = 0; for (int i = 0; i < 80; i++) { Input in; stepSammy(m, v, P, in); for (auto& r : v.shots) lowest = std::max(lowest, r.y); }
       check(lowest > 360, "rocks fly through floors, as in Sammy"); }
+
+    // Quagmire 3's red twin: moves as the player's mirror image, a little faster; can't be passed; touching hurts;
+    // stands up from a duck twice as fast; a rock stuns it; off the level it beams back in; a zapper beam ends it
+    { const char* base = "quagmire3-level 1\nstart 100 300\nfloor 20,300 620,300\nexit 610 100\nfloor 590,100 630,100\nenemy 30 400 256 left 20 125\n";
+      Level t; t.load(base); Sammy s = newSammyR(t, 1);
+      check(s.twins.size() == 1 && s.foes.size() == 1 && !s.foes[0].on, "the red twin is made as a robot, not an enemy");
+      for (int f = 0; f < 120; f++) { Input c; c.right = f > 80; stepSammy(t, s, P, c); }
+      int sx = s.r.l, tx = s.twins[0].r.l;
+      for (int f = 0; f < 20; f++) { Input c; c.right = true; stepSammy(t, s, P, c); }
+      check(s.r.l - sx == 40 && tx - s.twins[0].r.l == 50, "the red twin rolls the other way, a quarter faster");
+      for (int f = 0; f < 100; f++) { Input c; c.right = true; stepSammy(t, s, P, c); }
+      check(s.r.r <= s.twins[0].r.l && s.health < kHealthMax, "the robots can't pass through each other, and touching hurts");
+      Level d; d.load(base); Sammy u = newSammyR(d, 1); int samUp = -1, twinUp = -1;
+      for (int f = 0; f < 260; f++) { Input c; c.down = f > 80 && f < 200; stepSammy(d, u, P, c);
+          if (f >= 200 && samUp < 0 && u.st != 40 && u.st != 41) samUp = f; if (f >= 200 && twinUp < 0 && u.twins[0].st != 40 && u.twins[0].st != 41) twinUp = f; }
+      check(twinUp > 0 && samUp > 0 && samUp - 199 == 2 * (twinUp - 199), "the red twin stands up from a duck twice as fast");
+      Level r; r.load("quagmire3-level 1\nstart 100 300\nfloor 20,300 620,300\nexit 610 100\nfloor 590,100 630,100\nenemy 30 200 256 left 20 125\n");
+      Sammy v = newSammyR(r, 1); bool stunned = false; int hp = 0;
+      for (int f = 0; f < 240; f++) { Input c; c.fireHeld = f > 120 && f < 124; c.aim = 9; stepSammy(r, v, P, c); if (v.twins[0].stunT > 0) stunned = true; hp = v.health; }
+      check(stunned && hp == kHealthMax - 20, "the twin's rock hurts; the player's rock stuns the twin");
+      Level o; o.load("quagmire3-level 1\nstart 300 300\nfloor 100,300 500,300\nexit 610 100\nfloor 590,100 630,100\nenemy 30 400 256 left 20 125\n");
+      Sammy w = newSammyR(o, 1); bool fell = false, back = false;
+      for (int f = 0; f < 280; f++) { Input c; c.left = f > 80 && f < 160; stepSammy(o, w, P, c); if (w.twins[0].r.t > 400) fell = true; if (fell && w.twins[0].st == 1) back = true; }
+      check(fell && back && w.twins.size() == 1, "a red twin off the level beams back in where it started");
+      Level z; z.load(std::string(base) + "enemy 4 330 253 right 150 1\n");
+      Sammy y = newSammyR(z, 1); bool gone = false;
+      for (int f = 0; f < 900 && !gone; f++) { Input c; stepSammy(z, y, P, c); gone = y.twins.empty(); }
+      check(gone && y.foes[0].killed && y.health == kHealthMax, "a zapper beam ends the red twin for good");
+      check(!notLikeSammy(t, P).empty(), "the red twin is flagged as not in Sammy"); }
 
     // every enemy type: placed on a test level, run for a minute and a half of play with Sammy rolling to and fro
     // and throwing; nothing may run off into nonsense (boxes stay near the screen or the enemy is gone)
