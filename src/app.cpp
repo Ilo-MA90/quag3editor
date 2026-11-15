@@ -442,7 +442,9 @@ struct App {
 
     void mouseDown(int button, bool dbl) {
         // panel buttons
-        for (auto& b : buttons) if (mx >= b.rc.x && my >= b.rc.y && mx < b.rc.x + b.rc.w && my < b.rc.y + b.rc.h) { pressButton(b.id); return; }
+        // (not while playing: the panel isn't shown then, and a click is a throw. Its buttons used to stay live,
+        // invisible, so a throw over where "next level" had been swapped the level under the game)
+        if (!playing) for (auto& b : buttons) if (mx >= b.rc.x && my >= b.rc.y && mx < b.rc.x + b.rc.w && my < b.rc.y + b.rc.h) { pressButton(b.id); return; }
         if (playing && sam.signNow >= 0) { sam.signNow = -1; signClick = true; return; }   // a click also goes on from a sign's message
         if (playing) { if (button == SDL_BUTTON_LEFT) { fireQ = true; padAiming = false; } return; }
         if (!inField(mx, my)) return;
@@ -1332,6 +1334,7 @@ struct App {
         layout(); g.updateScale(win);
         if (switchUI) { drawSwitch(); SDL_RenderPresent(ren); return; }
         if (playing) {                                          // just the game, on black
+            buttons.clear();                                    // (no panel buttons while playing)
             g.clear(rgb(0x000000));
             drawField(); drawSign();
             if (playFrames < 240) g.text(L.name + (switchUI ? "      (+: back to the levels    -: start again)" : "      (Esc: back to the editor    R: restart    Cmd+F: full screen)"), fx + 8, fy + 6, 13, rgb(0xffffff, (Uint8)std::min(255, (240 - playFrames) * 2)));
@@ -1378,6 +1381,7 @@ struct App {
                 SDL_SetRenderTarget(ren, nullptr);
             } else if (c == "things") { for (auto& e : L.enemies) printf("enemy %d at %.0f,%.0f\n", e.type, e.x, e.y); for (auto& it : L.items) { QR b = itemBox(it); printf("item %s box %d %d %d %d\n", itemLabel(it.type), b.l, b.t, b.r, b.b); }
                 for (auto& f : sam.foes) printf("foe %d r %d %d %d %d\n", f.type, f.r.l, f.r.t, f.r.r, f.r.b); fflush(stdout);
+            } else if (c == "clickpx") { ls >> mx >> my; mouseDown(SDL_BUTTON_LEFT, false); mouseUp();
             } else if (c == "print") { std::string rest; std::getline(ls, rest); printf("%s | playing=%d won=%d dead=%d x=%.0f y=%.0f gas=%d floors=%zu items=%zu pads=%zu dirty=%d file=%s\n", rest.c_str(), playing, sam.won, sam.dead, sam.x, sam.y, sam.gas, L.floors.size(), L.items.size(), L.pads.size(), dirty, files.empty() ? "" : files[cur].filename().string().c_str()); fflush(stdout); }
             else if (c == "quit") { quit = true; return; }
         }
