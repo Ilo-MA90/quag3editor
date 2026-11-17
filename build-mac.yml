@@ -1,4 +1,4 @@
-name: Build Quagmire 3 for Mac
+name: Quagmire 3 Mac build (both Macs)
 on: workflow_dispatch   # runs when you press the "Run workflow" button
 jobs:
   mac:
