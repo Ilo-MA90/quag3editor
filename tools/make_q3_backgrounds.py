@@ -14,10 +14,13 @@ for n, f in enumerate(files):
     m = re.match(r'Q3_bg(\d+)_(.*)_tile\.png', os.path.basename(f))
     nice = m.group(2).replace('_', ' ').capitalize() if m else os.path.basename(f)
     im = Image.open(f).convert('RGB'); data = im.tobytes()
-    lines.append(f'static const unsigned char kQ3Bg{n}[{len(data)}] = {{')
-    for k in range(0, len(data), 48): lines.append('  ' + ','.join(map(str, data[k:k + 48])) + ',')
-    lines.append('};')
-    entries.append(f'  {{"{nice}", {im.width}, {im.height}, kQ3Bg{n}}},')
+    # as a string (printable bytes as they are, the rest as 3-digit octal escapes): far smaller than a list of numbers
+    def esc(b):
+        return chr(b) if 32 <= b < 127 and chr(b) not in '"\\?' else '\\%03o' % b
+    lines.append(f'static const char kQ3Bg{n}[{len(data) + 1}] =')
+    for k in range(0, len(data), 96): lines.append('  "' + ''.join(esc(b) for b in data[k:k + 96]) + '"')
+    lines[-1] += ';'
+    entries.append(f'  {{"{nice}", {im.width}, {im.height}, (const unsigned char*)kQ3Bg{n}}},')
     print(n + 11, nice, im.size)
 lines.append('static const Q3Background kQ3Backgrounds[] = {'); lines += entries; lines.append('};')
 lines.append(f'static const int kQ3BackgroundCount = {len(files)};')

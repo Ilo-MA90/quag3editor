@@ -103,7 +103,7 @@ bool Level::load(const std::string& text, std::string* err) {
         auto bad = [&](const char* why) { if (err) *err = "line " + std::to_string(n) + ": " + why; return false; };
         if (key == "quagmire3-level") { header = true; }
         else if (key == "name") { std::string rest; std::getline(ls, rest); size_t b = rest.find_first_not_of(' '); L.name = b == std::string::npos ? "" : rest.substr(b); }
-        else if (key == "background") { if (!(ls >> L.background)) return bad("background needs a number 1-32"); L.background = std::max(1, std::min(kBackgroundCount, L.background)); }
+        else if (key == "background") { if (!(ls >> L.background)) return bad("background needs a number 1-67"); L.background = std::max(1, std::min(kBackgroundCount, L.background)); }
         else if (key == "tiles") { if (!(ls >> L.tiles)) return bad("tiles needs a number 1-5"); L.tiles = std::max(1, std::min(5, L.tiles)); }
         else if (key == "wall") {
             Wall w; std::string st; if (!(ls >> w.x >> w.top >> w.bot)) return bad("wall needs x, top and bottom");

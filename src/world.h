@@ -52,7 +52,7 @@ int sammyItemNo(int type);                  // Sammy's number for an item type (
 const char* itemLabel(int type);            // for the editor
 const char* itemAbout(int type);
 QR itemBox(const Item& it);
-constexpr int kBackgroundCount = 32;        // 1-10 Sammy's own, 11-32 Quagmire 3's (art/backgrounds)                 // its box in the level (as Sammy places it: on a floor, by its left edge)
+constexpr int kBackgroundCount = 67;        // 1-10 Sammy's own, 11-67 Quagmire 3's (art/backgrounds)                 // its box in the level (as Sammy places it: on a floor, by its left edge)
 QR dropBox(int type, float x, float y);     // a Sammy item's box: left edge at x, sitting on a floor at y
 struct Pad { int pair = 1; Vec2 p; };          // teleporter pad: the two pads with the same number are linked
 // a ladder, as in Sammy: 18 px wide from its left edge x, joining a floor above (top) to one below (bot)

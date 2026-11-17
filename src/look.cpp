@@ -9,15 +9,16 @@
 #include <cstring>
 
 int Look::sheet(const char* name) const {
-    for (int i = 0; i < kArtSheetCount && i < 96; i++) if (!std::strcmp(kArtSheets[i].name, name)) return i;
-    int n; if (std::sscanf(name, "bg%d", &n) == 1 && n > 10 && n - 11 < kQ3BackgroundCount && kArtSheetCount + n - 11 < 96) return kArtSheetCount + n - 11;   // Quagmire 3's backgrounds
+    for (int i = 0; i < kArtSheetCount && i < kTexMax; i++) if (!std::strcmp(kArtSheets[i].name, name)) return i;
+    int n; if (std::sscanf(name, "bg%d", &n) == 1 && n > 10 && n - 11 < kQ3BackgroundCount && kArtSheetCount + n - 11 < kTexMax) return kArtSheetCount + n - 11;   // Quagmire 3's backgrounds
     return -1;
 }
+static_assert(kArtSheetCount + kQ3BackgroundCount <= Look::kTexMax, "more pictures than Look can hold: raise kTexMax");
 const char* Look::backgroundName(int n) { return n > 10 && n - 11 < kQ3BackgroundCount ? kQ3Backgrounds[n - 11].name : ""; }
 
 bool Look::init(SDL_Renderer* ren) {
     r = ren;
-    for (int i = 0; i < kQ3BackgroundCount && kArtSheetCount + i < 96; i++) {      // Quagmire 3's backgrounds (bg11 on)
+    for (int i = 0; i < kQ3BackgroundCount && kArtSheetCount + i < kTexMax; i++) {      // Quagmire 3's backgrounds (bg11 on)
         const Q3Background& b = kQ3Backgrounds[i]; int k = kArtSheetCount + i;
         tex[k] = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STATIC, b.w, b.h);
         if (!tex[k]) return false;
@@ -25,7 +26,7 @@ bool Look::init(SDL_Renderer* ren) {
         SDL_SetTextureScaleMode(tex[k], SDL_ScaleModeNearest);
         tw[k] = b.w; th[k] = b.h;
     }
-    for (int i = 0; i < kArtSheetCount && i < 96; i++) {
+    for (int i = 0; i < kArtSheetCount && i < kTexMax; i++) {
         const ArtSheet& a = kArtSheets[i];
         std::vector<Uint8> px((size_t)a.w * a.h * 4);
         size_t o = 0;
@@ -243,7 +244,7 @@ static const Blade B_SPIN[9] = {{{0, 32, 15, 7}, -2}, {{0, 24, 21, 7}, -5}, {{0,
 void Look::sammyStanding(float x, float y, Uint8 a) { blit(ROBOT, F_STAND.x, F_STAND.y, F_STAND.w, F_STAND.h, x - F_STAND.w / 2.0f, y - F_STAND.h, false, a); }
 
 void Look::tint(bool red) {                                         // every sheet: the robot, its arm and rotor, the rocks
-    for (int i = 0; i < 96; i++) if (tex[i]) SDL_SetTextureColorMod(tex[i], 255, red ? 50 : 255, red ? 40 : 255);
+    for (int i = 0; i < kTexMax; i++) if (tex[i]) SDL_SetTextureColorMod(tex[i], 255, red ? 50 : 255, red ? 40 : 255);
 }
 void Look::sammy(const Sammy& s, Uint8 a) {
     if (s.dead) return;

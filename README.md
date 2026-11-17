@@ -12,7 +12,7 @@ built into the program (`src/sammy_art.inc`, made by `tools/make_sammy_art.py`):
 the robot and all its frames (rolling, setting off, turning round, jumping, ducking, throwing, rotor),
 the level backgrounds (Sammy's 10, picked per level with **K**), the status bar (health, gas, lives, rocks),
 the teleporter domes (start and exit), the fuel can, the rocks, the lock buttons, the signs and Sammy's arm.
-Backgrounds 11 to 32 are Quagmire 3's own tiles (Redwood bark through Blood moon heath). They live in
+Backgrounds 11 to 67 are Quagmire 3's own tiles (Redwood bark through Swamp cells). They live in
 `art/backgrounds/` and are built into the program as `src/q3_backgrounds.inc` by `tools/make_q3_backgrounds.py`;
 to add more, drop new `Q3_bgNN_name_tile.png` files there, run the script and raise `kBackgroundCount` in
 `src/world.h`. The status line under the level shows the background's number and name.
@@ -277,7 +277,7 @@ further, landing on a downhill turns the fall into speed, and the **Boost item**
 | Cmd S, Cmd N | save, new level |
 | [ and ] | previous / next level |
 | R | rename the level |
-| K / Shift K | next / previous background (1-10 Sammy's, 11-32 Quagmire 3's own) |
+| K / Shift K | next / previous background (1-10 Sammy's, 11-67 Quagmire 3's own) |
 | N | enemies (picture palette) |
 | X | turn the selected enemy round |
 | 9 / 0, - / = | the selected thing's settings (enemy, lift, wall, bar, sign, lock: the panel says which) |

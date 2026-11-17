@@ -7,8 +7,9 @@
 struct Look {
     enum Sheet { ROBOT, ITEMS, MISC, PAD, HUD };          // the first five sheets; the rest are found by name
     SDL_Renderer* r = nullptr;
-    SDL_Texture* tex[96] = {};
-    int tw[96] = {}, th[96] = {};
+    static constexpr int kTexMax = 128;                  // Sammy's sheets, then Quagmire 3's backgrounds
+    SDL_Texture* tex[kTexMax] = {};
+    int tw[kTexMax] = {}, th[kTexMax] = {};
     static const char* backgroundName(int n);                // "" for Sammy's own (1-10)
     int sheet(const char* name) const;                     // index of a sheet by name, or -1
     SDL_Texture* screen = nullptr;              // the 640 x 480 picture
