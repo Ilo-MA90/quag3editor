@@ -350,6 +350,17 @@ int selftest(const std::string& dir) {
 
     // the red twin's own Q and rocks: an item under him is used up on him (poison kills him; anything else does
     // nothing), he presses a lock button, and his rocks hit enemies with the points going to Sammy
+    // a trapdoor a twin rolls onto opens in the level (for Sammy too), not just in the twin's own copy
+    { Level a; a.load("quagmire3-level 1\nstart 200 300\nfloor 0,300 640,300 trap=560\nexit 600 100\nfloor 580,100 630,100\nenemy 30 494 256 left 0 0\n");
+      Sammy s = newSammy(a); bool open = false, twinFell = false;
+      for (int f = 0; f < 300 && !open; f++) { Input in; in.left = f >= 120 && f < 200; stepSammy(a, s, P, in); open = s.trapOpen[0][0]; }
+      for (int f = 0; f < 60; f++) { Input in; stepSammy(a, s, P, in); }
+      twinFell = s.twins.empty() || s.twins[0].y > 320 || s.twins[0].twinZap;
+      check(open && twinFell, "red twin: a trapdoor he rolls onto opens in the level, and he drops through");
+      Level b; b.load("quagmire3-level 1\nstart 100 300\nfloor 0,300 640,300 trap=400\nenemy 31 560 256 left 0 0\n");
+      Sammy u = newSammy(b); bool open2 = false;
+      for (int f = 0; f < 900 && !open2; f++) { Input in; stepSammy(b, u, P, in); open2 = u.trapOpen[0][0]; }
+      check(open2, "blue hunter: a trapdoor he rolls onto opens in the level"); }
     { std::string base = "quagmire3-level 1\nstart 100 300\nfloor 20,300 620,300\nexit 600 100\nfloor 580,100 630,100\nenemy 30 494 256 left 0 0\n";
       auto run = [&](const std::string& extra, int frames, bool q, int aim, Level& L) {
           L.load(base + extra); Sammy s = newSammy(L); s.ammo = 0;          // (Sammy throws nothing: only the twin does)

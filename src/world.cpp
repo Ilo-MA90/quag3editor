@@ -683,6 +683,12 @@ static void loseLife(const Level& L, Sammy& s) {
 
 // the red twins' and blue hunters' tick, after Sammy's own keys and moves (the lifts haven't moved yet: each one
 // rides its own copy of them)
+// a trapdoor a twin opened (rolling onto it, or with a rock) opens in the level for everyone, with its sound
+static void twinTraps(Sammy& s, const Sammy& t) {
+    for (size_t f = 0; f < t.trapOpen.size() && f < s.trapOpen.size(); f++)
+        for (size_t k = 0; k < t.trapOpen[f].size() && k < s.trapOpen[f].size(); k++)
+            if (t.trapOpen[f][k] && !s.trapOpen[f][k]) { s.trapOpen[f][k] = true; s.sounds.push_back(408); }
+}
 static void twinsTick(const Level& L, Sammy& s, const Params& P, const Input& in) {
     for (size_t k = 0; k < s.twins.size();) {
         Sammy& t = s.twins[k];
@@ -712,6 +718,7 @@ static void twinsTick(const Level& L, Sammy& s, const Params& P, const Input& in
             t.fireOK = !(t.shots.size() > 0 && t.shots[0].on) || age > 6; }
         const QR sBefore = s.pr, tBefore = t.r;
         sammyTick(L, t, P, m);
+        twinTraps(s, t);
         if (t.throwNow) {
             if (!blue) { t.thrown.dx = (int)std::lround(t.thrown.dx * 1.25f); t.thrown.dy = (int)std::lround(t.thrown.dy * 1.25f); }   // (the red twin's fly a quarter faster)
             throwRock(t);
@@ -780,7 +787,7 @@ static void twinRocks(const Level& L, Sammy& s) {
                 }
             }
         }
-        int hp = t.health; rocksMove(L, t); t.health = hp;
+        t.trapOpen = s.trapOpen; int hp = t.health; rocksMove(L, t); t.health = hp; twinTraps(s, t);
         for (size_t i = 0; i < t.shots.size() && i < 5; i++) t.rockAge[i] = t.shots[i].age;
         for (auto& sh : t.shots) {
             if (!sh.on || sh.st >= 1000) continue;
