@@ -41,6 +41,19 @@ bool Look::init(SDL_Renderer* ren) {
         SDL_SetTextureBlendMode(tex[i], SDL_BLENDMODE_BLEND);
         SDL_SetTextureScaleMode(tex[i], SDL_ScaleModeNearest);
         tw[i] = a.w; th[i] = a.h;
+        {   // a pale copy for the white twin: each colour's brightness, lifted towards white (the darkest lines stay grey)
+            std::vector<Uint8> wp = px;
+            for (size_t k = 0; k + 3 < wp.size(); k += 4) {
+                int lum = (wp[k] * 30 + wp[k + 1] * 59 + wp[k + 2] * 11) / 100, v = 120 + lum * 135 / 255;
+                wp[k] = (Uint8)std::min(255, v - 6); wp[k + 1] = (Uint8)std::min(255, v - 2); wp[k + 2] = (Uint8)std::min(255, v + 6);
+            }
+            whiteTex[i] = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, a.w, a.h);
+            if (whiteTex[i]) {
+                SDL_UpdateTexture(whiteTex[i], nullptr, wp.data(), a.w * 4);
+                SDL_SetTextureBlendMode(whiteTex[i], SDL_BLENDMODE_BLEND);
+                SDL_SetTextureScaleMode(whiteTex[i], SDL_ScaleModeNearest);
+            }
+        }
         // a blue copy for the blue hunter: each colour's brightness, in blue (black stays black). (Tinting can't do
         // it: Sammy is yellow, and yellow has no blue in it to keep)
         for (size_t k = 0; k + 3 < px.size(); k += 4) {
@@ -259,12 +272,14 @@ static const Blade B_SPIN[9] = {{{0, 32, 15, 7}, -2}, {{0, 24, 21, 7}, -5}, {{0,
 void Look::sammyStanding(float x, float y, Uint8 a) { blit(ROBOT, F_STAND.x, F_STAND.y, F_STAND.w, F_STAND.h, x - F_STAND.w / 2.0f, y - F_STAND.h, false, a); }
 
 void Look::tint(int mode) {                                         // every sheet: the robot, its arm and rotor, the rocks
-    static const Uint8 c[4][3] = {{255, 255, 255}, {255, 50, 40}, {255, 255, 255}, {255, 240, 40}};
-    int m = mode < 0 || mode > 3 ? 0 : mode;
+    static const Uint8 c[5][3] = {{255, 255, 255}, {255, 50, 40}, {255, 255, 255}, {255, 240, 40}, {255, 255, 255}};
+    int m = mode < 0 || mode > 4 ? 0 : mode;
+    if (whiteOn && m != 4) { for (int i = 0; i < kTexMax; i++) if (whiteTex[i]) std::swap(tex[i], whiteTex[i]); whiteOn = false; }
     if ((m == 2) != blueOn) {                                           // blue: Sammy's sheets' blue copies, swapped in
         for (int i = 0; i < kTexMax; i++) if (blueTex[i]) std::swap(tex[i], blueTex[i]);
         blueOn = m == 2;
     }
+    if (m == 4 && !whiteOn) { for (int i = 0; i < kTexMax; i++) if (whiteTex[i]) std::swap(tex[i], whiteTex[i]); whiteOn = true; }   // white: the pale copies
     for (int i = 0; i < kTexMax; i++) if (tex[i]) SDL_SetTextureColorMod(tex[i], c[m][0], c[m][1], c[m][2]);
 }
 void Look::sammy(const Sammy& s, Uint8 a) {
@@ -324,8 +339,8 @@ void Look::foe(const Foe& f, Uint8 a) {
 }
 // an enemy in the editor: exactly as it looks on its first tick in the game
 void Look::enemy(const Enemy& e, const std::vector<Plat>& plats, Uint8 a) {
-    if (e.type == kTwinType || e.type == kHunterType) {                // the red twin / blue hunter: Sammy standing, in colour
-        QR b = placedBox(e); tint(e.type == kTwinType ? 1 : 2);
+    if (robotType(e.type)) {                                         // the red twin / blue hunter / white twin: Sammy standing, in colour
+        QR b = placedBox(e); tint(e.type == kTwinType ? 1 : e.type == kGhostType ? 4 : 2);
         blit(ROBOT, F_STAND.x, F_STAND.y, F_STAND.w, F_STAND.h, b.l + 6 - F_STAND.w / 2.0f, (float)b.b - F_STAND.h, !enemyFacesRight(e), a);
         tint(0); return;
     }
@@ -357,7 +372,7 @@ void Look::drops(const Sammy& s) {
 }
 void Look::enemyIcon(int type, float x, float y, float w, float h) {
     const EnemyInfo* in = enemyInfo(type); if (!in) return;
-    if (type == kTwinType || type == kHunterType) { tint(type == kTwinType ? 1 : 2); type = -1; }   // (drawn as below, in colour)
+    if (robotType(type)) { tint(type == kTwinType ? 1 : type == kGhostType ? 4 : 2); type = -1; }   // (drawn as below, in colour)
     int sh = sheet(in->sheet); if (sh < 0) return;
     float k = std::min(w / in->fw, h / in->fh); k = k >= 1 ? std::floor(std::min(k, 3.0f)) : k;
     SDL_Rect src{in->fx, in->fy, in->fw, in->fh};

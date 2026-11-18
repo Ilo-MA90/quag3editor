@@ -39,6 +39,7 @@ const EnemyInfo kEnemyTypes[] = {
     {16, "Red demon",       "pic195", 30,   0, 29, 47,   2,  10, "hits to destroy", "fireball speed",     0, 29, 47, false, true,  "appears near Sammy and throws homing fire"},
     { 6, "Nest flyers",     "pic152", 17,   0, 13,  9,  30,   2, "range",           "nest picture (1-3)", -9, 13,  9, true,  true,  "little flyers come out of a nest"},
     {30, "Red twin",        "robot", 187, 49, 17, 44,   0,   0, "",                "",                 -44, 12, 44, true,  true,  "Quagmire 3's own: a red Sammy that moves as your mirror image; only a zapper beam beats it"},
+    {32, "White twin",      "robot", 187, 49, 17, 44,   1,   0, "right answer (1-4)", "",              -44, 12, 44, true,  true,  "Quagmire 3's own: bars the way. Q facing him asks his question; right, he dies; wrong, he shoots (one hit kills)"},
     {31, "Blue hunter",     "robot", 187, 49, 17, 44,   0,   0, "hesitation (0.1 s)", "aim wobble (0-10)", -44, 12, 44, true,  true,  "Quagmire 3's own: a blue Sammy that hunts you down; only zappers and mines stop it"},
     {10, "Crusher",         "crusher", 0,   3, 17,  6,   3,   0, "hums before striking", "",            6, 17,  6, true,  true,  "from the first Quagmire: hangs under a floor, hums, then drives down to the floor below and back"},
     { 4, "Electric beam",   "pic146",  0,   0, 69, 46, 150,   3, "beam length",     "pylon style (1-3)", -47, 11, 46, true,  true,  "a beam between two posts switches on and off"},
@@ -1451,6 +1452,15 @@ static void crusher(Foe& f, FoeWorld& w) {
     }
 }
 
+std::vector<std::string> quizParts(const Enemy& e) {
+    std::vector<std::string> v; std::string cur;
+    for (char c : e.text) { if (c == '|') { v.push_back(cur); cur.clear(); } else cur += c; }
+    v.push_back(cur);
+    while (v.size() > 1 && v.back().empty()) v.pop_back();
+    if (v.size() > 5) v.resize(5);
+    return v;
+}
+
 // ---------- the dispatcher (CODE 3 $506E) ----------
 void stepFoe(Foe& f, FoeWorld& w) {
     if (!f.on) return;
@@ -1536,7 +1546,7 @@ bool enemyPlaceTable(int t, int w6, int& a, int& b, int& c) {
     case 14: a = -43; b = 13; c = 43; return true; case 15: a = -32; b = 17; c = 32; return true;
     case 18: a = -6; b = 21; c = 6; return true;   case 19: a = -38; b = 20; c = 38; return true;
     case 22: a = -15; b = 27; c = 15; return true; case 23: a = -30; b = 31; c = 24; return true;
-    case 30: case 31: a = -44; b = 12; c = 44; return true;    // (Quagmire 3's red twin and blue hunter: Sammy's own box, standing)
+    case 30: case 31: case 32: a = -44; b = 12; c = 44; return true;    // (Quagmire 3's red twin and blue hunter: Sammy's own box, standing)
     }
     return false;
 }

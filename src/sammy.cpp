@@ -793,6 +793,15 @@ static void keyExtra(Sammy& s) {                                  // CODE 2 $712
             s.st = 80; s.sub = 1; s.signIdx = (int)i; done = true;
         }
     }
+    // (Quagmire 3) facing a white twin, close by on his floor: he asks his question (as a sign, read the same way)
+    if (!done && !s.rotor && s.health > 0 && s.st == 0 && s.onPlat) {
+        for (size_t i = 0; i < s.ghosts.size() && !done; i++) {
+            const QR& g = s.ghosts[i]; if (s.plat != s.ghostFloor[i] || g.b <= s.r.t || g.t >= s.r.b) continue;
+            int gap = s.face == 1 ? g.l - s.r.r : s.r.l - g.r;
+            if (gap < -3 || gap > 10) continue;
+            s.st = 80; s.sub = 1; s.signIdx = kQuizBase + s.ghostIdx[i]; done = true;
+        }
+    }
     // in the air (falling, or jumping): the arm goes up, to catch a bar
     if (!done && s.health > 0 && ((s.sub == 2 && s.st == 10) || (s.sub == 10 && s.st == 11) || (s.sub == 10 && s.st == 7)) && !s.armUp && !s.onBar) {
         s.armT = 1; s.armR = mkRect(s.r.l, s.r.t - 5, s.r.r, s.r.t); done = true; s.armUp = true;

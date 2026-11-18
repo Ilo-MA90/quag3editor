@@ -82,6 +82,7 @@ struct App {
     static constexpr int kItemPaletteN = 12;
     Uint32 lastClickT = 0; float lastClickX = -99, lastClickY = -99;
     bool renaming = false; std::string nameEdit; int signEdit = -1;   // signEdit: the sign whose message is being typed
+    int quizEdit = -1, quizStep = 0; std::vector<std::string> quizDraft;   // a white twin's question being typed: which one, which part
     // play
     bool playing = false; Sammy sam; Input held; bool jumpQ = false, rotorQ = false, fireQ = false; int deadT = 0, playFrames = 0;
     float padAim = kAimLevel; bool padAiming = false; float padStickY = 0; bool trigHeld = false;   // controller aim (right stick), stays where it is left
@@ -306,7 +307,7 @@ struct App {
         autosave(); loadParams(); L.build();
         Vec2 at = L.start;
         if (fromMouse && inField(mx, my)) at = toWorld(mx, my);
-        sam = newSammy(L, at); playing = true; deadT = 0; playFrames = 0; held = Input(); jumpQ = rotorQ = fireQ = false; padAiming = false; signKey = 0; signClick = false; signPad = 255;
+        sam = newSammy(L, at); playing = true; deadT = 0; playFrames = 0; held = Input(); jumpQ = rotorQ = fireQ = false; padAiming = false; signKey = 0; signClick = false; signPad = 255; quizSel = 0; quizRows.clear();
         if (switchUI) { padAiming = true; padAim = (float)sam.aim; nxLogical = 0; }   // (no pointer: the right stick aims, from Sammy's own start)
         if (crossCursor) SDL_SetCursor(crossCursor);
     }
@@ -321,6 +322,15 @@ struct App {
     }
     bool padJumpHeld = false, padRotorHeld = false, padFireHeld = false; int wonT = 0;
     SDL_Keycode signKey = 0; bool signClick = false; Uint8 signPad = 255;                   // the key / click that closed a sign's message, until let go
+    // (Quagmire 3) a white twin's question: the answer picked so far, and where the answers are drawn (for the mouse)
+    int quizSel = 0; std::vector<SDL_FRect> quizRows;
+    bool quizUp() const { return playing && sam.signNow >= kQuizBase; }
+    int quizCount() const { int e = sam.signNow - kQuizBase; return e >= 0 && e < (int)L.enemies.size() ? std::max(0, (int)quizParts(L.enemies[e]).size() - 1) : 0; }
+    void quizMove(int d) { int n = quizCount(); if (n > 0) quizSel = (quizSel + d + n) % n; }
+    void quizAnswer() {                                     // the answer goes to the game; the question closes
+        int n = quizCount(); sam.quizFor = sam.signNow - kQuizBase; sam.quizPick = n > 0 ? std::max(0, std::min(n - 1, quizSel)) + 1 : 1;
+        sam.signNow = -1; quizSel = 0; quizRows.clear();
+    }
     void stepPlay() {
         Input in = held; in.jumpPressed = jumpQ; in.rotorPressed = rotorQ; in.firePressed = fireQ; jumpQ = rotorQ = fireQ = false;
         in.aim = aimNow();
@@ -445,6 +455,11 @@ struct App {
         // (not while playing: the panel isn't shown then, and a click is a throw. Its buttons used to stay live,
         // invisible, so a throw over where "next level" had been swapped the level under the game)
         if (!playing) for (auto& b : buttons) if (mx >= b.rc.x && my >= b.rc.y && mx < b.rc.x + b.rc.w && my < b.rc.y + b.rc.h) { pressButton(b.id); return; }
+        if (quizUp()) {                                     // a white twin's question: a click on an answer gives it
+            for (size_t i = 0; i < quizRows.size(); i++) { const SDL_FRect& q = quizRows[i];
+                if (mx >= q.x && mx < q.x + q.w && my >= q.y && my < q.y + q.h) { quizSel = (int)i; quizAnswer(); signClick = true; } }
+            return;
+        }
         if (playing && sam.signNow >= 0) { sam.signNow = -1; signClick = true; return; }   // a click also goes on from a sign's message
         if (playing) { if (button == SDL_BUTTON_LEFT) { fireQ = true; padAiming = false; } return; }
         if (!inField(mx, my)) return;
@@ -556,8 +571,10 @@ struct App {
             else e.y = std::round(w.y - bh / 2.0f);
             if (e.type == 20) e.wA = (int)e.y;
             L.build(); fitWalk(e, false);                           // (a red bird / somersaulter walks its whole floor)
+            if (e.type == kGhostType) e.text = "Who goes there?|A friend|A foe";
             L.enemies.push_back(e); changed(); sel = {Sel::ENEMY, (int)L.enemies.size() - 1, -1};
             setStatus(std::string(in->name) + " placed - " + in->about);
+            if (e.type == kGhostType) startQuizEdit();
             break;
         }
         case T_ERASE: { Sel s = hitTest(w); if (s.k != Sel::NONE && s.k != Sel::START) { sel = s; if (sel.k == Sel::POINT) sel.k = Sel::FLOOR; deleteSel(); } break; }
@@ -565,6 +582,8 @@ struct App {
         }
     }
     void mouseMove() {
+        if (quizUp()) { for (size_t i = 0; i < quizRows.size(); i++) { const SDL_FRect& q = quizRows[i];   // (the answer under the pointer)
+            if (mx >= q.x && mx < q.x + q.w && my >= q.y && my < q.y + q.h) quizSel = (int)i; } }
         if (playing) return;
         if (tool == T_FLOOR && drafting && pressing) {                     // dragging while drawing: a freehand curve
             Vec2 w = mouseWorld(false);
@@ -620,24 +639,53 @@ struct App {
         pushUndo(); smooth(L.floors[sel.i].pts); sel = {Sel::FLOOR, sel.i, -1}; changed(); setStatus("Floor smoothed");
     }
     void startRename() { if (playing) return; renaming = true; signEdit = -1; nameEdit = L.name; SDL_StartTextInput(); }
+    void startQuizEdit() {                                  // a white twin's question, then its answers, one at a time
+        if (playing || sel.k != Sel::ENEMY || L.enemies[sel.i].type != kGhostType) return;
+        quizEdit = sel.i; quizStep = 0; quizDraft = quizParts(L.enemies[sel.i]); quizDraft.resize(5);
+        renaming = true; signEdit = -1; nameEdit = quizDraft[0]; SDL_StartTextInput();
+    }
+    void quizNext() {                                       // Enter: this part is kept; on to the next (an empty answer after two ends it)
+        for (auto& c : nameEdit) if (c == '|') c = '/';
+        int answers = 0; for (int i = 1; i < quizStep; i++) if (!quizDraft[i].empty()) answers++;
+        if (quizStep >= 1 && nameEdit.empty() && answers < 2) { setStatus("He needs at least two answers"); return; }
+        quizDraft[quizStep] = nameEdit;
+        bool done = quizStep == 4 || (quizStep >= 3 && nameEdit.empty());
+        if (!done) { quizStep++; nameEdit = quizDraft[quizStep]; return; }
+        std::string t = quizDraft[0]; int n = 0;
+        for (int i = 1; i < 5; i++) { if (quizDraft[i].empty()) break; t += "|" + quizDraft[i]; n++; }
+        if (quizEdit >= 0 && quizEdit < (int)L.enemies.size()) {
+            pushUndo(); Enemy& e = L.enemies[quizEdit]; e.text = t; e.w6 = std::max(1, std::min(n, e.w6)); changed();
+            setStatus("Question saved - 9 / 0 picks which answer is right (now answer " + std::to_string(e.w6) + ")");
+        }
+        renaming = false; quizEdit = -1; SDL_StopTextInput();
+    }
     void startSignEdit() { if (playing || sel.k != Sel::SIGN) return; renaming = true; signEdit = sel.i; nameEdit = L.signs[sel.i].text; SDL_StartTextInput(); }
 
     void key(SDL_Keycode k, Uint16 mod, bool down, bool repeat) {
         bool cmd = (mod & (KMOD_GUI | KMOD_CTRL)) != 0, shift = (mod & KMOD_SHIFT) != 0;
         if (renaming) {
             if (!down) return;
+            if (quizEdit >= 0 && (k == SDLK_RETURN || k == SDLK_KP_ENTER)) { quizNext(); return; }
             if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
                 renaming = false; SDL_StopTextInput();
                 if (signEdit >= 0) { if (signEdit < (int)L.signs.size()) { pushUndo(); L.signs[signEdit].text = nameEdit; changed(); } signEdit = -1; }
                 else renameLevel(nameEdit);
             }
-            else if (k == SDLK_ESCAPE) { renaming = false; signEdit = -1; SDL_StopTextInput(); }
+            else if (k == SDLK_ESCAPE) { renaming = false; signEdit = -1; quizEdit = -1; SDL_StopTextInput(); }
             else if (k == SDLK_BACKSPACE && !nameEdit.empty()) nameEdit.pop_back();
             return;
         }
         if (down && !repeat && ((cmd && k == SDLK_f) || k == SDLK_F11)) {      // full screen on/off
             bool fsNow = (SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN_DESKTOP) != 0;
             SDL_SetWindowFullscreen(win, fsNow ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP); return;
+        }
+        if (quizUp()) {                                                     // a white twin's question: up / down picks, Enter / Space / Q answers
+            if (down) {
+                if (k == SDLK_UP || k == SDLK_w) quizMove(-1);
+                else if (k == SDLK_DOWN || k == SDLK_s) quizMove(1);
+                else if (!repeat && (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE || k == SDLK_q)) { quizAnswer(); signKey = k; }
+            }
+            return;
         }
         if (playing && sam.signNow >= 0) {                                  // a sign's message is up: any key goes on
             if (down && !repeat) { sam.signNow = -1; signKey = k; }        // (that press is the message's: the game doesn't see
@@ -696,7 +744,9 @@ struct App {
         case SDLK_z: if (sel.k == Sel::LIFT) { pushUndo(); Lift& d = L.lifts[sel.i]; d.wide = !d.wide; if (d.horiz) d.hi += d.wide ? 31 : -31; changed(); } break;
         case SDLK_y: pushUndo(); L.tiles = L.tiles % 5 + 1; changed(); setStatus("Platform style " + std::to_string(L.tiles) + " of 5 (Sammy's five tile sets)"); break;
         case SDLK_9: case SDLK_0:
-            if (sel.k == Sel::ENEMY) { pushUndo(); auto& e = L.enemies[sel.i]; e.w6 += (k == SDLK_9 ? -1 : 1) * ((e.type == 4 || e.type == 8) ? 5 : 1); if (e.type == 4) e.w6 = std::max(30, e.w6); changed(); }
+            if (sel.k == Sel::ENEMY) { pushUndo(); auto& e = L.enemies[sel.i]; e.w6 += (k == SDLK_9 ? -1 : 1) * ((e.type == 4 || e.type == 8) ? 5 : 1); if (e.type == 4) e.w6 = std::max(30, e.w6);
+                if (e.type == kGhostType) { int n = std::max(1, (int)quizParts(e).size() - 1); e.w6 = std::max(1, std::min(n, e.w6)); }
+                changed(); }
             else if (sel.k == Sel::LIFT) {                                  // speed 1-4 px a tick; 0 turns it round
                 pushUndo(); Lift& d = L.lifts[sel.i]; int s = std::abs(d.speed), dir = d.speed < 0 ? -1 : 1;
                 if (k == SDLK_0) s = std::min(4, s + 1); else if (s > 1) s--; else dir = -dir;
@@ -725,7 +775,7 @@ struct App {
             else if (tool == T_ENEMY) { int i = 0; while (i < kEnemyTypeCount && kEnemyTypes[i].type != enemyType) i++; i = (i + (k == SDLK_MINUS ? kEnemyTypeCount - 1 : 1)) % kEnemyTypeCount; enemyType = kEnemyTypes[i].type; }
             break;
         case SDLK_h: case SDLK_SLASH: help = !help; break;
-        case SDLK_r: if (sel.k == Sel::SIGN) startSignEdit(); else startRename(); break;
+        case SDLK_r: if (sel.k == Sel::SIGN) startSignEdit(); else if (sel.k == Sel::ENEMY && L.enemies[sel.i].type == kGhostType) startQuizEdit(); else startRename(); break;
         case SDLK_LEFTBRACKET: autosave(); openLevel(cur - 1); break;
         case SDLK_RIGHTBRACKET: autosave(); openLevel(cur + 1); break;
         case SDLK_LEFT: nudge(shift ? -10.0f : -1.0f, 0); break;
@@ -737,6 +787,14 @@ struct App {
     }
     void padButton(Uint8 b, bool down) {                                    // game controller
         if (!playing) { if (down && b == SDL_CONTROLLER_BUTTON_START) startPlay(false); return; }
+        if (quizUp()) {                                                     // a white twin's question: the d-pad picks, A / X / R answers
+            if (down) {
+                if (b == SDL_CONTROLLER_BUTTON_DPAD_UP) quizMove(-1);
+                else if (b == SDL_CONTROLLER_BUTTON_DPAD_DOWN) quizMove(1);
+                else if (b == SDL_CONTROLLER_BUTTON_A || b == SDL_CONTROLLER_BUTTON_B || b == SDL_CONTROLLER_BUTTON_X || b == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) { quizAnswer(); signPad = b; }
+            }
+            return;
+        }
         if (sam.signNow >= 0) { if (down) { sam.signNow = -1; signPad = b; } return; }   // a sign's message: a button goes on
         if (b == signPad) { if (!down) signPad = 255; return; }                       // (and isn't the game's until let go)
         switch (b) {
@@ -1014,8 +1072,10 @@ struct App {
         for (size_t i = 0; i < L.items.size(); i++) if (!playing || (i < sam.itemsLeft.size() && sam.itemsLeft[i])) look.item(L.items[i]);
         if (playing) { for (auto& f : sam.foes) look.foeBack(f); look.drops(sam); for (auto& f : sam.foes) look.foe(f); look.sammy(sam); look.arm(sam); look.rocks(sam);
                        for (auto& t : sam.twins) {      // the red twins and blue hunters
-                           look.tint(t.flashT > 0 && (t.flashT / 2) % 2 == 0 ? 3 : t.twinKind == 1 ? 2 : 1);
-                           look.sammy(t); look.arm(t); look.rocks(t); }
+                           look.tint(t.flashT > 0 && (t.flashT / 2) % 2 == 0 ? 3 : t.twinKind == 2 ? 4 : t.twinKind == 1 ? 2 : 1);
+                           Uint8 a = 255;                                // (the white twin: a slow, faint flicker)
+                           if (t.twinKind == 2) a = (Uint8)(175 + 55 * std::sin(sam.t * 0.11) + 15 * std::sin(sam.t * 0.53));
+                           look.sammy(t, a); look.arm(t); look.rocks(t); }
                        if (!sam.twins.empty()) look.tint(0); }
         else { std::vector<Plat> pl = levelPlats(L); for (auto& e : L.enemies) look.enemy(e, pl); look.sammyStanding(L.start.x, Look::floorTop(L, L.start.x, L.start.y, 400), 255); }
         look.hud(playing ? &sam : nullptr);
@@ -1205,7 +1265,13 @@ struct App {
                 char b[128];
                 if (*in->set6) { snprintf(b, sizeof b, "%s: %d   (9 / 0)", in->set6, e.w6); g.text(b, x, y, 12, C_TEXT); y += 18; }
                 if (*in->setA) { snprintf(b, sizeof b, "%s: %d   (- / =)", in->setA, e.wA); g.text(b, x, y, 12, C_TEXT); y += 18; }
-                g.textWrap(in->about, x, y, w, 12, C_MUTED); y += 34;
+                if (e.type == kGhostType) {                       // his question and answers (the right one ticked)
+                    std::vector<std::string> q = quizParts(e);
+                    y += 2 + 16 * g.textWrap("\"" + q[0] + "\"", x, y, w, 12, C_YELLOW);
+                    for (size_t i = 1; i < q.size(); i++) y += 16 * g.textWrap(std::string((int)i == e.w6 ? "[right] " : "  ") + std::to_string(i) + ". " + q[i], x, y, w, 12, (int)i == e.w6 ? C_TEXT : C_MUTED);
+                    g.text("R: type the question and answers", x, y + 2, 12, C_MUTED); y += 22;
+                }
+                { int n = g.textWrap(in->about, x, y, w, 12, C_MUTED); y += std::max(34, 16 * n + 4); }
                 g.text("X turns it round", x, y, 12, C_MUTED); y += 24; }
         }
         if (sel.k == Sel::LIFT) {                                          // the selected lift
@@ -1293,16 +1359,37 @@ struct App {
         if (renaming) {
             float w = 420, h = 110, x0 = (W - w) / 2, y0 = H / 2 - h / 2;
             g.rect(0, 0, W, H, rgb(0, 140)); g.roundRect(x0, y0, w, h, 10, C_PANEL); g.frame(x0, y0, w, h, C_LINE);
-            g.text(signEdit >= 0 ? "Sign message (a | starts a new line)" : "Level name", x0 + 16, y0 + 14, 13, C_MUTED, true);
+            std::string what = signEdit >= 0 ? "Sign message (a | starts a new line)" : "Level name";
+            if (quizEdit >= 0) what = quizStep == 0 ? "White twin: his question" : "Answer " + std::to_string(quizStep) + (quizStep >= 3 ? " (leave it empty to stop at " + std::to_string(quizStep - 1) + ")" : "");
+            g.text(what, x0 + 16, y0 + 14, 13, C_MUTED, true);
             g.roundRect(x0 + 16, y0 + 36, w - 32, 32, 6, C_FIELD);
             std::string shown = nameEdit; while (shown.size() > 6 && g.textWidth(shown, 16) > w - 60) shown.erase(0, 1);
             float tw = g.text(shown, x0 + 26, y0 + 43, 16, C_TEXT);
             if ((SDL_GetTicks() / 500) % 2) g.rect(x0 + 27 + tw, y0 + 42, 1.5f, 20, C_YELLOW);
-            g.text("Enter to save, Esc to cancel", x0 + 16, y0 + 80, 13, C_MUTED);
+            g.text(quizEdit >= 0 ? (quizStep < 4 ? "Enter for the next part, Esc to cancel" : "Enter to save, Esc to cancel") : "Enter to save, Esc to cancel", x0 + 16, y0 + 80, 13, C_MUTED);
         }
         if (help && !playing) drawHelp();
     }
     void drawSign() {
+        if (quizUp()) {                                                     // a white twin's question, in a sign's box (the game waits)
+            std::vector<std::string> parts = quizParts(L.enemies[sam.signNow - kQuizBase]);
+            float w = std::min(460.0f, kLevelW * fs_ - 40), x0 = fx + (kLevelW * fs_ - w) / 2, y0 = fy + kLevelH * fs_ * 0.24f;
+            auto rowsOf = [&](const std::string& s, float width) { return std::max(1.0f, std::ceil(g.textWidth(s, 15) / width)); };
+            float h = 64 + 20 * rowsOf(parts[0], w - 32) + 8;
+            for (size_t i = 1; i < parts.size(); i++) h += 22 * rowsOf(parts[i], w - 56);
+            g.roundRect(x0, y0, w, h, 8, rgb(0xf4f1e4, 245)); g.frame(x0, y0, w, h, rgb(0x000000), 2);
+            float y = y0 + 16; g.textWrap(parts[0], x0 + 16, y, w - 32, 15, rgb(0x101010)); y += 20 * rowsOf(parts[0], w - 32) + 8;
+            quizRows.clear();
+            for (size_t i = 1; i < parts.size(); i++) {
+                float rh = 22 * rowsOf(parts[i], w - 56); bool on = (int)i - 1 == quizSel;
+                quizRows.push_back({x0 + 10, y - 3, w - 20, rh});
+                if (on) g.roundRect(x0 + 10, y - 3, w - 20, rh, 5, rgb(0xd8d0b0, 255));
+                g.text(on ? ">" : "", x0 + 20, y, 15, rgb(0x101010), true);
+                g.textWrap(parts[i], x0 + 40, y, w - 56, 15, rgb(0x101010)); y += rh;
+            }
+            g.text(switchUI ? "Up / down to choose, A to answer" : "Up / down (or the mouse) to choose, Enter to answer", x0 + 16, y0 + h - 26, 12, rgb(0x606060));
+            return;
+        }
         if (playing && sam.signNow >= 0 && sam.signNow < (int)L.signs.size()) {   // a sign's message (the game waits)
             std::string tx = L.signs[sam.signNow].text; for (auto& c : tx) if (c == '|') c = '\n';
             float w = std::min(460.0f, kLevelW * fs_ - 40), x0 = fx + (kLevelW * fs_ - w) / 2, y0 = fy + kLevelH * fs_ * 0.28f;
@@ -1462,7 +1549,7 @@ struct App {
                 case SDL_QUIT: quit = true; break;
                 case SDL_KEYDOWN: key(e.key.keysym.sym, e.key.keysym.mod, true, e.key.repeat != 0); break;
                 case SDL_KEYUP: key(e.key.keysym.sym, e.key.keysym.mod, false, false); break;
-                case SDL_TEXTINPUT: if (renaming && nameEdit.size() < (signEdit >= 0 ? 200u : 48u)) nameEdit += e.text.text; break;
+                case SDL_TEXTINPUT: if (renaming && nameEdit.size() < (signEdit >= 0 ? 200u : quizEdit >= 0 ? (quizStep == 0 ? 140u : 60u) : 48u)) nameEdit += e.text.text; break;
                 case SDL_MOUSEMOTION: mx = (float)e.motion.x; my = (float)e.motion.y; mouseMove(); break;
                 case SDL_MOUSEBUTTONDOWN: {
                     mx = (float)e.button.x; my = (float)e.button.y;

@@ -205,7 +205,12 @@ struct Sammy {
     int twinIdx = -1, stunT = 0, twinDmg = 20; float speedK = 1;   // its enemy's index; stunned for; rock damage; roll speed
     Vec2 twinAt; int twinFace = 1;         // where it beams in (as a teleporter point), which way it then faces
     // the blue hunter (enemy type kHunterType) is a twin too (twinKind 1): run by its own brain (hunter.inc)
-    int twinKind = 0;                      // 0 the red twin, 1 the blue hunter
+    int twinKind = 0;                      // 0 the red twin, 1 the blue hunter, 2 the white twin
+    // the white twin (enemy type kGhostType, twinKind 2): Q facing him asks his question. The app shows it while
+    // signNow is kQuizBase + his enemy's index (the game waits), then sets quizFor and quizPick (the answer, 1-4)
+    std::vector<QR> ghosts; std::vector<int> ghostIdx, ghostFloor;   // (in the player's Sammy: the white twins to talk to)
+    int quizFor = -1, quizPick = 0;
+    int quizHold = 0, quizShoot = 0;       // (player) his keys do nothing while a white twin shoots; (white twin) throwing
     bool huntNoThrow = false;              // (self-test only, set on the player's Sammy: hunters don't throw)
     int huntDelay = 0, flashT = 0, hesitate = 0, wobble = 0; unsigned huntRng = 12345;
     std::shared_ptr<struct HuntMap> hmap;  // the hunter's map of the level (built once, shared by copies)
@@ -214,6 +219,9 @@ struct Sammy {
 enum { PK_FLOOR, PK_LIFT, PK_WALL, PK_BAR, PK_LADDER };
 constexpr int kTwinType = 30;              // Quagmire 3's own enemy: the red twin (not in Sammy)
 constexpr int kHunterType = 31;            // Quagmire 3's own enemy: the blue hunter (not in Sammy)
+constexpr int kGhostType = 32;             // Quagmire 3's own enemy: the white twin, who asks a question (not in Sammy)
+constexpr int kQuizBase = 1000;            // signNow at or past this: a white twin's question (kQuizBase + his enemy's index)
+inline bool robotType(int t) { return t == kTwinType || t == kHunterType || t == kGhostType; }
 void huntMapInfo(const struct Sammy& t, int& nodes, int& moves);   // the blue hunter's map: places to stand, moves between them
 constexpr int kHealthMax = 131, kStunFrames = 142, kRespawnFrames = 45;
 enum { EV_HURT = 1024, EV_LIFE_LOST = 2048, EV_STUN = 4096, EV_FIRE = 256, EV_SHOT_HIT = 512, EV_JUMP = 1, EV_LAND = 2, EV_PICKUP = 4, EV_TELEPORT = 8, EV_ROTOR_ON = 16, EV_ROTOR_OFF = 32, EV_GOAL = 64, EV_FELL = 128 };

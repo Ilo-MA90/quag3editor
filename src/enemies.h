@@ -3,6 +3,8 @@
 // line-by-line translation of the original 68k routine for that type (see enemies.cpp), run 30 times a second
 // as in Sammy. Coordinates are Sammy's own 640 x 480 screen pixels.
 #pragma once
+#include <string>
+#include <vector>
 #include <cstdint>
 #include <vector>
 
@@ -28,7 +30,9 @@ extern const int kEnemyTypeCount;
 const EnemyInfo* enemyInfo(int type);
 
 // one enemy placed in a level: top-left of its box, which way it faces, Sammy's two settings
-struct Enemy { int type = 3; float x = 0, y = 0; int face = 1; int w6 = 1, wA = 45; };
+struct Enemy { int type = 3; float x = 0, y = 0; int face = 1; int w6 = 1, wA = 45;
+               std::string text; };   // (the white twin's question and answers: "question|answer 1|answer 2|...")
+std::vector<std::string> quizParts(const Enemy& e);      // the white twin's question, then its 2-4 answers
 
 // a floor seen as one of Sammy's platforms (left and right end, height)
 struct Plat { bool on = false; short l = 0, r = 0, y = 0; int floor = -1; };

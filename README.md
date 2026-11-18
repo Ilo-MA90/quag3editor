@@ -187,6 +187,26 @@ so the "As in Sammy?" panel lists it. It runs on Sammy's own body and movement, 
   hunter hits with about 80% of its rocks, at wobble 10 about 30%.
 - Not in this version: the rotor, and hanging from bars.
 
+## The white twin (Quagmire 3's own enemy)
+
+A pale, faintly flickering Sammy (the white robot in the enemy palette), placed standing on a floor. He isn't in
+Sammy, so the "As in Sammy?" panel lists him. He is a question gate:
+
+- He stands where he's placed, always turned towards you, and bars the way: you can't roll or jump through him,
+  but touching him is harmless. Rocks pass straight through him, and nothing else hurts him (zappers, mines,
+  the blue hunter). The other robots pass through him.
+- **Talking to him:** stand next to him, facing him, and press **Q** (as you would at a sign). The game pauses and
+  his question comes up in a sign's box, with 2 to 4 answers. Up / down (or the mouse) picks one, Enter, Space or
+  Q (or a click) answers. On the Switch: the d-pad picks, A answers. Once he's asked, you must answer.
+- **Right answer:** he dies on the spot (Sammy's falling apart) and is gone for the rest of that go at the level:
+  he doesn't come back when you lose a life, only when the level starts again (a new game, or coming back to it).
+- **Wrong answer:** he raises his arm and shoots you from point blank, one hit kills (your keys do nothing until
+  the shot lands). He's still there when you beam back in, to ask again. While you're invincible the shot does
+  nothing.
+- **In the editor:** placing him opens his question for typing: the question, then answer 1, 2, 3 and 4 (Enter
+  goes on to the next; an empty answer after the second ends it). With him selected, **R** types them again and
+  **9 / 0** picks which answer is right (shown ticked in the panel). Several in a level each ask their own.
+
 ## Items
 
 The **Items** tool (U) places Sammy's own items, picked from pictures in the panel (or - / =; - / = also changes a
@@ -346,6 +366,8 @@ lift 130 370 across narrow 1 100 360   (top-left at the start, across or updown,
                                         across, it turns when its left edge reaches the first or its right the second;
                                         up and down, when its top reaches the first or its bottom the second)
 enemy 3 500 323 left 1 45        (Sammy's type number, top-left of its box, facing, its two settings)
+enemy 32 300 256 left 2 0 q:Who goes there?|A friend|A foe   (a white twin: then q: his question|answers;
+                                        the first setting is the right answer's number)
 ```
 
 The level area is Sammy's 640 x 480 screen.

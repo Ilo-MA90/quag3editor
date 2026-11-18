@@ -350,6 +350,62 @@ int selftest(const std::string& dir) {
 
     // the red twin's own Q and rocks: an item under him is used up on him (poison kills him; anything else does
     // nothing), he presses a lock button, and his rocks hit enemies with the points going to Sammy
+    // the white twin: Q facing him asks his question; right, he dies for the rest of the level; wrong, he shoots (one hit kills)
+    {   Level rt; rt.load("quagmire3-level 1\nstart 100 300\nfloor 20,300 620,300\nenemy 32 300 256 left 2 0 q:3 apples, take 1?|3|2|1\n");
+        check(rt.enemies.size() == 1 && rt.enemies[0].text == "3 apples, take 1?|3|2|1" && rt.enemies[0].w6 == 2, "white twin: his question is loaded");
+        Level rt2; rt2.load(rt.save()); check(rt2.enemies.size() == 1 && rt2.enemies[0].text == rt.enemies[0].text && rt2.enemies[0].w6 == 2, "white twin: his question is saved and loaded back");
+        check(!notLikeSammy(rt, P).empty(), "white twin: flagged as not in Sammy");
+        // walk up to him (from the left or the right, gap g), Q: the question comes up; then answer
+        auto meet = [&](bool fromLeft, int answer, bool invinc, Level& L, Sammy& s, bool& asked) {
+            L.load(std::string("quagmire3-level 1\nstart ") + (fromLeft ? "100" : "500") + " 300\nfloor 20,300 620,300\nenemy 32 300 256 " + (fromLeft ? "left" : "right") + " 2 0 q:Which?|A|B|C\n");
+            s = newSammy(L); asked = false;
+            for (int f = 0; f < 400 && !asked; f++) { Input in; in.aim = s.aim; (fromLeft ? in.right : in.left) = f < 300;
+                if (f >= 300) { in.rotorPressed = f == 300; in.rotorHeld = true; }
+                if (invinc) { s.invinc = true; s.invT = 2000; }
+                stepSammy(L, s, P, in);
+                if (s.signNow >= kQuizBase) { asked = s.signNow == kQuizBase; s.quizFor = s.signNow - kQuizBase; s.quizPick = answer; s.signNow = -1; } }
+        };
+        {   // standing by him with his arm up (aiming, as he does with rocks), a tap of Q, as a player would
+            Level q; q.load("quagmire3-level 1\nstart 100 300\nfloor 20,300 620,300\nenemy 32 300 256 left 2 0 q:Which?|A|B\n");
+            Sammy m = newSammy(q); int st = -1; bool up = false;
+            for (int f = 0; f < 460 && !up; f++) { Input in; in.aim = 9; in.right = f < 250; if (f == 330) st = m.st;
+                if (f >= 400 && f < 404) { in.rotorPressed = f == 400; in.rotorHeld = true; }
+                stepSammy(q, m, P, in); up = m.signNow >= kQuizBase; }
+            check(st == 13 && up, "white twin: a tap of Q, standing by him with Sammy's arm up, brings up his question");
+        }
+        Level a; Sammy s; bool asked;
+        meet(true, 2, false, a, s, asked);
+        bool gone = false; int lives = s.lives; float x0 = s.x;
+        for (int f = 0; f < 200 && !gone; f++) { Input in; stepSammy(a, s, P, in); gone = s.twins.empty(); }
+        check(asked && gone && s.lives == lives && s.health > 0 && a.enemies.size() == 1 && s.foes[0].killed, "white twin: right answer, he dies and is gone");
+        for (int f = 0; f < 80; f++) { Input in; in.aim = s.aim; in.right = true; stepSammy(a, s, P, in); }
+        check(s.x > 330 && x0 < 300, "white twin: once he's gone, Sammy can go on past");
+        s.health = 0; for (int f = 0; f < 400 && s.lives == lives; f++) { Input in; stepSammy(a, s, P, in); }
+        for (int f = 0; f < 100; f++) { Input in; stepSammy(a, s, P, in); }
+        check(s.lives == lives - 1 && s.twins.empty(), "white twin: answered, he stays gone when Sammy loses a life");
+        Sammy fresh = newSammy(a); check(fresh.twins.size() == 1 && fresh.twins[0].twinKind == 2, "white twin: a new go at the level brings him back");
+        for (int side = 0; side < 2; side++) {
+            Level b; Sammy u; bool q2; meet(side == 0, 1, false, b, u, q2); int l2 = u.lives; bool died = false;
+            for (int f = 0; f < 600 && !died; f++) { Input in; (side == 0 ? in.left : in.right) = true; stepSammy(b, u, P, in); died = u.lives < l2; }
+            for (int f = 0; f < 200; f++) { Input in; stepSammy(b, u, P, in); }
+            check(q2 && died && u.twins.size() == 1 && u.twins[0].twinKind == 2, std::string("white twin: wrong answer, he shoots and Sammy dies (even running) - he's still there (from the ") + (side ? "right)" : "left)"));
+        }
+        { Level c; Sammy v; bool q3; meet(true, 3, true, c, v, q3); int l3 = v.lives;
+          for (int f = 0; f < 300; f++) { Input in; v.invinc = true; v.invT = 2000; stepSammy(c, v, P, in); }
+          check(q3 && v.lives == l3 && v.health > 0 && v.twins.size() == 1, "white twin: wrong answer while invincible, the shot does nothing"); }
+        { Level d; d.load("quagmire3-level 1\nstart 100 300\nfloor 20,300 620,300\nenemy 32 300 256 left 2 0 q:Which?|A|B\n");   // facing away: no question
+          Sammy w = newSammy(d); bool asked4 = false;
+          for (int f = 0; f < 400; f++) { Input in; in.aim = w.aim; in.right = f < 300; in.left = f >= 300 && f < 302;
+              if (f >= 320 && f % 10 == 0) { in.rotorPressed = true; in.rotorHeld = true; } stepSammy(d, w, P, in); if (w.signNow >= kQuizBase) asked4 = true; }
+          check(!asked4, "white twin: no question with Sammy's back to him");
+          check(w.x < 300 && w.twins.size() == 1, "white twin: Sammy can't get past him");
+          // rocks pass through him
+          Sammy z = newSammy(d); int hits = 0;
+          for (int f = 0; f < 300; f++) { Input in; in.aim = 9; in.right = f < 100; if (f > 120 && f % 30 == 0) { in.firePressed = true; in.fireHeld = true; }
+              stepSammy(d, z, P, in); if (z.events & EV_SHOT_HIT) hits++; }
+          check(hits == 0 && z.twins.size() == 1 && z.twins[0].stunT == 0, "white twin: rocks pass through him"); }
+    }
+
     // a trapdoor a twin rolls onto opens in the level (for Sammy too), not just in the twin's own copy
     { Level a; a.load("quagmire3-level 1\nstart 200 300\nfloor 0,300 640,300 trap=560\nexit 600 100\nfloor 580,100 630,100\nenemy 30 494 256 left 0 0\n");
       Sammy s = newSammy(a); bool open = false, twinFell = false;
