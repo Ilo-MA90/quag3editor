@@ -799,7 +799,7 @@ static void keyExtra(Sammy& s) {                                  // CODE 2 $712
             const QR& g = s.ghosts[i]; if (s.plat != s.ghostFloor[i] || g.b <= s.r.t || g.t >= s.r.b) continue;
             int gap = s.face == 1 ? g.l - s.r.r : s.r.l - g.r;
             if (gap < -3 || gap > 10) continue;
-            s.st = 80; s.sub = 1; s.signIdx = kQuizBase + s.ghostIdx[i]; done = true;
+            s.signIdx = s.signNow = kQuizBase + s.ghostIdx[i]; done = true;   // (he stays as he is, facing him: no turning to read)
         }
     }
     // in the air (falling, or jumping): the arm goes up, to catch a bar

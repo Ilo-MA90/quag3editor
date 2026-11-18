@@ -193,9 +193,9 @@ A pale, faintly flickering Sammy (the white robot in the enemy palette), placed 
 Sammy, so the "As in Sammy?" panel lists him. He is a question gate:
 
 - He stands where he's placed, always turned towards you, and bars the way: you can't roll or jump through him,
-  but touching him is harmless. Rocks pass straight through him, and nothing else hurts him (zappers, mines,
+  or shove him along, but touching him is harmless. Rocks pass straight through him, and nothing else hurts him (zappers, mines,
   the blue hunter). The other robots pass through him.
-- **Talking to him:** stand next to him, facing him, and press **Q** (as you would at a sign). The game pauses and
+- **Talking to him:** stand next to him, facing him, and press **Q** (as you would at a sign, but Sammy keeps facing him). The game pauses and
   his question comes up in a sign's box, with 2 to 4 answers. Up / down (or the mouse) picks one, Enter, Space or
   Q (or a click) answers. On the Switch: the d-pad picks, A answers. Once he's asked, you must answer.
 - **Right answer:** he dies on the spot (Sammy's falling apart) and is gone for the rest of that go at the level:

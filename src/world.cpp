@@ -763,7 +763,11 @@ static void twinsTick(const Level& L, Sammy& s, const Params& P, const Input& in
         // out, or is invincible)
         const bool here = !t.twinZap && t.st != 30 && t.st != 1 && t.st != 32;
         const bool solid = here && s.st != 1 && s.st != 55 && s.st != 30;
-        if (solid && sectT(s.r, t.r)) {
+        if (solid && ghost && sectT(s.r, t.r)) {                    // the white twin doesn't budge: Sammy is pushed back out
+            t.r = tBefore;
+            if (sectT(s.r, t.r)) { int d = cxOf(t.r) > cxOf(s.r) ? s.r.r - t.r.l : -(t.r.r - s.r.l); s.r.l -= d; s.r.r -= d; }
+        }
+        else if (solid && sectT(s.r, t.r)) {
             int dS = cxOf(s.r) - cxOf(sBefore), dT = cxOf(t.r) - cxOf(tBefore);
             if (!sectT(sBefore, tBefore)) { s.r.l -= dS; s.r.r -= dS; t.r.l -= dT; t.r.r -= dT; }
             if (sectT(s.r, t.r)) {

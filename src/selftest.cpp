@@ -372,6 +372,9 @@ int selftest(const std::string& dir) {
                 if (f >= 400 && f < 404) { in.rotorPressed = f == 400; in.rotorHeld = true; }
                 stepSammy(q, m, P, in); up = m.signNow >= kQuizBase; }
             check(st == 13 && up, "white twin: a tap of Q, standing by him with Sammy's arm up, brings up his question");
+            check(up && m.face == 1 && m.st != 80, "white twin: Sammy stays facing him while he asks (no turning round)");
+            for (int f = 0; f < 20; f++) { m.signNow = -1; Input in; in.aim = 9; stepSammy(q, m, P, in); }
+            check(m.face == 1 && m.st != 80 && m.signNow == -1, "white twin: after the question, Sammy is still facing him");
         }
         Level a; Sammy s; bool asked;
         meet(true, 2, false, a, s, asked);
@@ -399,6 +402,13 @@ int selftest(const std::string& dir) {
               if (f >= 320 && f % 10 == 0) { in.rotorPressed = true; in.rotorHeld = true; } stepSammy(d, w, P, in); if (w.signNow >= kQuizBase) asked4 = true; }
           check(!asked4, "white twin: no question with Sammy's back to him");
           check(w.x < 300 && w.twins.size() == 1, "white twin: Sammy can't get past him");
+          { Sammy r = newSammy(d); int gx = -1; bool moved = false, past = false;     // running into him again and again
+            for (int f = 0; f < 1500; f++) { Input in; in.aim = r.aim; in.right = (f / 40) % 2 == 0; in.left = !in.right && (f / 40) % 4 == 1;
+                if ((f / 40) % 8 == 6) { in.right = false; in.left = false; in.jumpPressed = f % 40 == 0; in.jumpHeld = true; in.right = true; }
+                stepSammy(d, r, P, in);
+                if (!r.twins.empty() && r.twins[0].st == 0) { if (gx < 0) gx = r.twins[0].r.l; else if (r.twins[0].r.l != gx) moved = true; }
+                if (r.x > 312 && r.lives == 3) past = true; }
+            check(gx >= 0 && !moved && !past, "white twin: running (and jumping) into him again and again doesn't shift him"); }
           // rocks pass through him
           Sammy z = newSammy(d); int hits = 0;
           for (int f = 0; f < 300; f++) { Input in; in.aim = 9; in.right = f < 100; if (f > 120 && f % 30 == 0) { in.firePressed = true; in.fireHeld = true; }
