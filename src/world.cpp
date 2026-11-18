@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <sstream>
+#include <queue>
+#include <functional>
 
 void Floor::build() {
     segs.clear();
@@ -210,6 +212,10 @@ bool floorYAt(const Floor& f, float x, float& y) {
     return false;
 }
 void Level::build() {
+    // an electric beam fires high when it faces one way and low when it faces the other (its "face", as in Sammy),
+    // whatever its posts look like: so a one-emitter pylon is turned to fire from its emitter (style 1 has it at the
+    // top, style 2 at the bottom; style 3 has both and picks at random). Sammy's own levels always matched.
+    for (auto& e : enemies) if (e.type == 4 && (e.wA == 1 || e.wA == 2)) e.face = e.wA == 1 ? 1 : 0;
     for (auto& f : floors) f.build();
     // each ladder hooks onto the floors nearest its two ends (at its middle), and its ends follow those floors
     for (auto& d : ladders) {
@@ -333,12 +339,17 @@ void levelObjects(const Level& L, Sammy& s) {
 
 static void rotorOff(Sammy& s);
 static void throwRock(Sammy& s);
+#include "hunter.inc"                                              // the blue hunter's brain
 // ---------- Quagmire 3's red twin ----------
 // A second robot with Sammy's own movement, run with the player's keys mirrored (left for right; up, down, the aim,
 // jumping and throwing as they are). It rolls as fast as Sammy but stands up from a duck all at once, and its rocks
 // fly faster and kill. The robots can't pass through each other, and touching it hurts. The player's rocks stun it
 // for a moment; falling off the level, it beams back in where it started; only a zapper beam (an electric beam
 // enemy) gets rid of it, until Sammy loses a life.
+void huntMapInfo(const Sammy& t, int& nodes, int& moves) {          // (for the self-test: the hunter's map's size)
+    nodes = moves = 0; if (!t.hmap) return;
+    nodes = (int)t.hmap->nodes.size(); for (auto& o : t.hmap->out) moves += (int)o.size();
+}
 static void placeTwin(const Level& L, Sammy& t) {
     rotorOff(t); t.runfold = false; t.rsub = 0; t.rst = 0;
     placeSammy(L, t, t.twinAt);
@@ -346,17 +357,36 @@ static void placeTwin(const Level& L, Sammy& t) {
     t.ammo = 99; t.aim = 2; t.health = kHealthMax; t.dieFlag = false; t.gas = 0; t.stunT = 0;
     t.mult = 1; t.fracX = 0; t.boost = 0; t.held = false; t.jumpBuf = false;
     t.armUp = false; t.onBar = false; t.invinc = false; t.invT = 0;
-    t.kLeft = t.kRight = t.kUp = t.kDown = false;
+    t.kLeft = t.kRight = t.kUp = t.kDown = false; t.qJump = t.qFire = t.qRotor = false;
+    t.flashT = 0; t.shots.clear();
+    if (t.twinKind == 1) {                                         // the blue hunter doesn't beam in: it pulls itself
+        if (t.st == 1) {                                            //  together (Sammy's dying, backwards), then waits 3 s
+            t.r = mkRect(t.r.l, t.r.b - 44, t.r.l + 12, t.r.b);
+            t.r.t += 29; t.r.r += 4;                                // (where Sammy's dying leaves his pieces)
+            t.st = 32; t.sub = 1;
+        }
+        t.huntDelay = 21 + 90;
+        t.brain = std::make_shared<HuntBrain>();
+    }
 }
 static void makeTwins(const Level& L, Sammy& s) {
     std::vector<Sammy> old; old.swap(s.twins);
+    std::shared_ptr<HuntMap> map;                                   // (the hunters' map: built once a level)
+    for (auto& o : old) if (o.hmap) map = o.hmap;
     for (size_t i = 0; i < L.enemies.size() && i < s.foes.size(); i++) {
-        const Enemy& e = L.enemies[i]; if (e.type != kTwinType) continue;
+        const Enemy& e = L.enemies[i]; if (e.type != kTwinType && e.type != kHunterType) continue;
         if (s.foes[i].killed) continue;                                 // (zapped before the level reloaded: gone for good)
         Sammy t; t.isTwin = true; t.twinIdx = (int)i; t.rng = 1;
+        t.twinKind = e.type == kHunterType ? 1 : 0;
         t.twinAt = {(float)(std::lround(e.x) + 7.5f), (float)(std::lround(e.y) + 44)};
         t.twinFace = enemyFacesRight(e) ? 1 : 0;
+        if (t.twinKind == 1) {
+            t.hesitate = std::max(0, std::min(50, e.w6)); t.wobble = std::max(0, std::min(10, e.wA));
+            t.huntRng = 12345u + 7919u * (unsigned)i;
+        }
+        t.lifts = s.lifts; t.walls = s.walls; t.bars = s.bars; t.trapOpen = s.trapOpen; t.trapX = s.trapX; t.trapY = s.trapY; t.plats = s.plats;
         placeTwin(L, t);
+        if (t.twinKind == 1) { if (!map) map = buildHuntMap(L, t); t.hmap = map; }
         s.twins.push_back(t);
     }
 }
@@ -387,7 +417,7 @@ static void buildContents(const Level& L, Sammy& s, bool reload = false) {
                     f.f = old[i].f;                                 //  picture, and the box at +$26 for most types, as they were)
                     if (f.type != 11 && f.type != 13) f.q = old[i].q;
                 }
-                if (f.type == kTwinType) f.on = false;              // (a red twin is run as a robot, below, not as an enemy)
+                if (f.type == kTwinType || f.type == kHunterType) f.on = false;   // (red twins and blue hunters are run as robots, below)
                 s.foes.push_back(f);
             }
         }
@@ -451,7 +481,7 @@ static void enemyTick(Sammy& s, bool present, const Params&) {
     for (auto& sh : s.shots) { RockView v; v.r = sh.r; v.dx = sh.dx; v.age = sh.age; v.on = sh.on; /* (a rock breaking up still fills its slot: the wizard still dodges it) */ rocks.push_back(v); }
     FoeWorld w;
     w.sam = sammyBox(s);
-    w.health = &s.health; w.score = &s.score; w.gas = &s.gas; w.lives = &s.lives; w.ammo = &s.ammo;
+    w.health = &s.health; w.samInvinc = s.invAtTick; w.score = &s.score; w.gas = &s.gas; w.lives = &s.lives; w.ammo = &s.ammo;
     w.sState = present ? s.st : 1;
     w.samGround = s.onPlat; w.samFloor = s.plat;                     // the original's own flags (enemies.h)
     w.samRotor = s.runfold; w.samLeft = s.face != 0; w.samTrack = s.onBar;
@@ -471,11 +501,15 @@ static void enemyTick(Sammy& s, bool present, const Params&) {
         w.sam = s.r; w.sState = s.st;
     };
     w.plats = &s.plats; w.rocks = &rocks; w.foes = &s.foes; w.boss = s.boss; w.rng = s.rng;
-    std::vector<QR> twinBoxes; std::vector<char> twinZap;
-    for (auto& t : s.twins) { twinBoxes.push_back(t.twinZap || t.st == 30 || t.st == 1 ? mkRect(0, 0, 0, 0) : t.r); twinZap.push_back(0); }
-    if (!s.twins.empty()) { w.twins = &twinBoxes; w.twinZap = &twinZap; }
+    std::vector<QR> twinBoxes, hunterBoxes; std::vector<char> twinZap, hunterHit;
+    for (auto& t : s.twins) {
+        bool gone = t.twinZap || t.st == 30 || t.st == 1 || t.st == 32;   // (not while dying or coming in)
+        twinBoxes.push_back(gone ? mkRect(0, 0, 0, 0) : t.r); twinZap.push_back(0);
+        hunterBoxes.push_back(gone || t.twinKind != 1 ? mkRect(0, 0, 0, 0) : t.r); hunterHit.push_back(0);
+    }
+    if (!s.twins.empty()) { w.twins = &twinBoxes; w.twinZap = &twinZap; w.hunters = &hunterBoxes; w.hunterHit = &hunterHit; }
     for (auto& f : s.foes) stepFoe(f, w);
-    for (size_t i = 0; i < s.twins.size(); i++) if (twinZap[i]) {    // zapped: it dies, and is gone for good
+    for (size_t i = 0; i < s.twins.size(); i++) if (twinZap[i] || hunterHit[i]) {   // zapped (or a mine): it dies, gone until Sammy loses a life
         Sammy& t = s.twins[i]; t.twinZap = true; t.health = 0; t.stunT = 0;
     }
     flyerTick(s, w);                                                    // (the enemies' routine ends with it, CODE 3 $1950)
@@ -486,7 +520,7 @@ static void enemyTick(Sammy& s, bool present, const Params&) {
 static void enemiesDrawn(Sammy& s) { for (auto& f : s.foes) if (f.visible()) f.p = f.r; }
 static void rocksHitEnemies(Sammy& s) {
     std::vector<RockView> none;
-    FoeWorld w; w.score = &s.score; w.health = &s.health; w.rocks = &none; w.rng = s.rng;
+    FoeWorld w; w.score = &s.score; w.health = &s.health; w.samInvinc = s.invAtTick; w.rocks = &none; w.rng = s.rng;
     // (CODE 3 $1B88: for each rock slot, each enemy in turn; a rock that hits is used up and the rocks after it move
     //  down a slot, so the enemies still to come in that turn meet the next rock, and that rock isn't tried against
     //  the ones before)
@@ -643,18 +677,32 @@ static void loseLife(const Level& L, Sammy& s) {
     s.mult = 1; s.fracX = 0; s.boost = 0;
     s.armUp = false; s.onBar = false; s.invinc = false; s.invT = 0;   // (CODE 2 $5322-$5386)
     // the red twins start again too, zapped ones included (so the puzzle has to be solved in one life)
-    for (auto& f : s.foes) if (f.type == kTwinType) f.killed = false;
+    for (auto& f : s.foes) if (f.type == kTwinType || f.type == kHunterType) f.killed = false;
     makeTwins(L, s);
 }
 
-// the red twins' tick, after Sammy's own keys and moves (the lifts haven't moved yet: each twin rides its own copy)
+// the red twins' and blue hunters' tick, after Sammy's own keys and moves (the lifts haven't moved yet: each one
+// rides its own copy of them)
 static void twinsTick(const Level& L, Sammy& s, const Params& P, const Input& in) {
     for (size_t k = 0; k < s.twins.size();) {
         Sammy& t = s.twins[k];
+        const bool blue = t.twinKind == 1;
         t.lifts = s.lifts; t.walls = s.walls; t.bars = s.bars; t.trapOpen = s.trapOpen; t.trapX = s.trapX; t.trapY = s.trapY;
-        t.plats = s.plats; t.pickable.clear(); t.teleporters.clear(); t.signs.clear(); t.lockOn = false;
+        t.plats = s.plats; t.teleporters.clear(); t.signs.clear();    // (no teleporters, exit or signs for them)
+        t.pickable.clear(); t.lockOn = false;
+        if (!blue) {
+            // the level's items and dropped items, as they are now (after Sammy's own pick-up this tick): Q picks one up
+            for (size_t i = 0; i < L.items.size(); i++) t.pickable.push_back(i < s.itemsLeft.size() && s.itemsLeft[i] ? levelItemBox(L.items[i]) : mkRect(0, 0, 0, 0));
+            for (auto& d : s.drops) t.pickable.push_back(d.on ? dropBox(d.type, d.x, d.y) : mkRect(0, 0, 0, 0));
+            // the code lock, as it is now: Q at a button presses it (not while a press, his or Sammy's, is still going in)
+            t.lockOn = s.lockOn; t.lockFloor = s.lockFloor; t.lockBtns = s.lockBtns; t.lockT = s.lockT; t.lockBtn = s.lockBtn;
+        }
         t.t++; t.sounds.clear(); t.ammo = 99;
-        Input m = in; std::swap(m.left, m.right);                   // the mirror: left for right, the rest as they are
+        if (t.flashT > 0) t.flashT--;
+        Input m;
+        if (!blue) { m = in; std::swap(m.left, m.right); }           // the red twin: the mirror (left for right, the rest as they are)
+        else if (t.huntDelay > 0) { t.huntDelay--; m.aim = t.aim; }  // the blue hunter: still coming to
+        else if (t.stunT == 0 && !t.twinZap) m = huntInput(L, P, s, t, k);   // hunting (hunter.inc)
         if (t.stunT > 0 || t.twinZap) { int aim = m.aim; m = Input(); m.aim = aim; if (t.stunT > 0) t.stunT--; }
         if (t.twinZap) t.qJump = t.qFire = t.qRotor = false;
         else { if (m.jumpPressed) t.qJump = true; if (m.firePressed) t.qFire = true; if (m.rotorPressed) t.qRotor = true; }
@@ -664,21 +712,31 @@ static void twinsTick(const Level& L, Sammy& s, const Params& P, const Input& in
             t.fireOK = !(t.shots.size() > 0 && t.shots[0].on) || age > 6; }
         const QR sBefore = s.pr, tBefore = t.r;
         sammyTick(L, t, P, m);
-        if (t.throwNow) {                                           // its rocks fly a quarter faster
-            t.thrown.dx = (int)std::lround(t.thrown.dx * 1.25f); t.thrown.dy = (int)std::lround(t.thrown.dy * 1.25f);
+        if (t.throwNow) {
+            if (!blue) { t.thrown.dx = (int)std::lround(t.thrown.dx * 1.25f); t.thrown.dy = (int)std::lround(t.thrown.dy * 1.25f); }   // (the red twin's fly a quarter faster)
             throwRock(t);
         }
         for (int id : t.sounds) if (id == 410) s.sounds.push_back(id);   // (only its dying sound is heard)
+        if (!blue && s.lockOn && s.lockT == 0 && t.lockT == 1 && t.lockBtn > 0) { s.lockT = 1; s.lockBtn = t.lockBtn; }   // he pressed a lock button
+        if (!blue && t.pickNow && t.pickItem >= 0 && !t.twinZap) {  // bent down: the item is used up, on him
+            size_t q = (size_t)t.pickItem; int type = 0;
+            if (q < L.items.size()) { if (q < s.itemsLeft.size() && s.itemsLeft[q] && L.items[q].type != ITEM_BOOST) { s.itemsLeft[q] = false; type = sammyItemNo(L.items[q].type); } }
+            else if (q - L.items.size() < s.drops.size()) { auto& d = s.drops[q - L.items.size()]; if (d.on) { d.on = false; type = d.type; } }
+            if (type == 2 || type == 9) { t.twinZap = true; t.health = 0; t.stunT = 0; s.sounds.push_back(409); }   // poison / the deadly bottle: he dies
+            else if (type) s.sounds.push_back(412);                 // anything else does nothing for him: it's just gone
+        }
         if (t.lifeLost) {
-            if (t.twinZap) {                                        // zapped: gone for good (not built again on a reload)
+            if (t.twinZap) {                                        // killed: gone until Sammy loses a life
                 if (t.twinIdx >= 0 && t.twinIdx < (int)s.foes.size()) s.foes[t.twinIdx].killed = true;
                 s.twins.erase(s.twins.begin() + k); continue;
             }
-            placeTwin(L, t);                                        // fallen off: it beams back in where it started
+            placeTwin(L, t);                                        // fallen off: back where it started
         }
         // the robots can't pass through each other: each one's move across this tick is undone, then the twin is
-        // pushed clear; touching it hurts (not while Sammy beams in or out, or is invincible)
-        const bool solid = !t.twinZap && t.st != 30 && t.st != 1 && s.st != 1 && s.st != 55 && s.st != 30;
+        // pushed clear. Touching the red twin hurts; touching the blue hunter kills (not while Sammy beams in or
+        // out, or is invincible)
+        const bool here = !t.twinZap && t.st != 30 && t.st != 1 && t.st != 32;
+        const bool solid = here && s.st != 1 && s.st != 55 && s.st != 30;
         if (solid && sectT(s.r, t.r)) {
             int dS = cxOf(s.r) - cxOf(sBefore), dT = cxOf(t.r) - cxOf(tBefore);
             if (!sectT(sBefore, tBefore)) { s.r.l -= dS; s.r.r -= dS; t.r.l -= dT; t.r.r -= dT; }
@@ -687,28 +745,61 @@ static void twinsTick(const Level& L, Sammy& s, const Params& P, const Input& in
                 int d = right ? s.r.r - t.r.l : t.r.r - s.r.l; if (right) { t.r.l += d; t.r.r += d; } else { t.r.l -= d; t.r.r -= d; }
             }
         }
-        if (solid && !s.invinc && sectT(mkRect(s.r.l - 4, s.r.t, s.r.r + 4, s.r.b), t.r)) s.health -= 2;
+        if (solid && !s.invinc && s.health > 0 && sectT(mkRect(s.r.l - 4, s.r.t, s.r.r + 4, s.r.b), t.r)) {
+            if (!blue) s.health -= 2;
+            else { s.health = 0; s.sounds.push_back(406); t.flashT = 14; }   // the blue hunter: a zap, and he flashes yellow
+        }
+        for (size_t j = 0; j < k; j++) {                            // and the robots keep each other apart
+            Sammy& o = s.twins[j];
+            if (!here || o.twinZap || o.st == 30 || o.st == 1 || o.st == 32 || !sectT(o.r, t.r)) continue;
+            bool right = cxOf(t.r) >= cxOf(o.r);
+            int d = right ? o.r.r - t.r.l : t.r.r - o.r.l; if (right) { t.r.l += d; t.r.r += d; } else { t.r.l -= d; t.r.r -= d; }
+        }
         liftTick(t);
         sammyAfter(t, m);
         t.hurtT = t.stunT > 0 ? 1 : 0;                              // (stunned: it flickers)
+        if (blue && t.health > 0 && t.st != 10 && t.st != 30 && !t.twinZap) t.health = kHealthMax;   // (a hard landing doesn't wear the hunter down)
         k++;
     }
 }
-// the twins' rocks: they move as Sammy's do (not harming the twin that threw them), and hurt Sammy; Sammy's rocks stun a twin
+// the twins' and hunters' rocks: they hit the enemies as Sammy's do (the points going to Sammy), move as his do (not
+// harming the one that threw them), and kill Sammy. The blue hunter's kill a red twin; a red twin's stun a blue
+// hunter; Sammy's stun either
 static void twinRocks(const Level& L, Sammy& s) {
     auto breakUp = [&](Shot& sh) { sh.st = 1000; s.sounds.push_back(405); sh.fr = mkRect(38, 46, 45, 51); sh.r = mkRect(sh.r.l - 2, sh.r.t - 1, sh.r.r + 1, sh.r.b); };
-    for (auto& t : s.twins) {
+    auto targetable = [](const Sammy& o) { return !o.twinZap && o.st != 30 && o.st != 1 && o.st != 32; };
+    for (size_t ti = 0; ti < s.twins.size(); ti++) {
+        Sammy& t = s.twins[ti];
+        {   std::vector<RockView> none;                             // (CODE 3 $1B88's way)
+            FoeWorld w; w.score = &s.score; w.health = &s.health; w.samInvinc = s.invAtTick; w.rocks = &none; w.rng = s.rng;
+            for (size_t i = 0; i < t.shots.size(); i++) {
+                if (t.shots[i].st >= 1000 || !t.shots[i].on) continue;
+                for (auto& f : s.foes) {
+                    if (i >= t.shots.size()) break;
+                    if (rockHitsFoe(f, t.shots[i].r, w)) { s.events |= EV_SHOT_HIT; t.shots.erase(t.shots.begin() + i); }
+                }
+            }
+        }
         int hp = t.health; rocksMove(L, t); t.health = hp;
         for (size_t i = 0; i < t.shots.size() && i < 5; i++) t.rockAge[i] = t.shots[i].age;
         for (auto& sh : t.shots) {
             if (!sh.on || sh.st >= 1000) continue;
-            if (sectT(mkRect(s.r.l + 4, s.r.t, s.r.r - 4, s.r.b), sh.r) && s.st != 1 && s.st != 55 && !s.invinc) { s.health = 0; breakUp(sh); }   // (one hit kills)
-        }
-        for (auto& sh : s.shots) {
-            if (!sh.on || sh.st >= 1000 || t.twinZap || t.st == 30) continue;
-            if (sectT(mkRect(t.r.l + 2, t.r.t, t.r.r - 2, t.r.b), sh.r)) { t.stunT = 45; breakUp(sh); s.events |= EV_SHOT_HIT; }
+            if (sectT(mkRect(s.r.l + 4, s.r.t, s.r.r - 4, s.r.b), sh.r) && s.st != 1 && s.st != 55 && !s.invinc) { s.health = 0; breakUp(sh); continue; }   // (one hit kills)
+            for (size_t oj = 0; oj < s.twins.size(); oj++) {
+                Sammy& o = s.twins[oj];
+                if (oj == ti || o.twinKind == t.twinKind || !targetable(o)) continue;
+                if (!sectT(mkRect(o.r.l + 2, o.r.t, o.r.r - 2, o.r.b), sh.r)) continue;
+                if (t.twinKind == 1) { o.twinZap = true; o.health = 0; o.stunT = 0; s.sounds.push_back(406); }   // blue on red: one hit kills
+                else o.stunT = 45;                                  // red on blue: stunned
+                breakUp(sh); break;
+            }
         }
     }
+    for (auto& t : s.twins)
+        for (auto& sh : s.shots) {
+            if (!sh.on || sh.st >= 1000 || !targetable(t)) continue;
+            if (sectT(mkRect(t.r.l + 2, t.r.t, t.r.r - 2, t.r.b), sh.r)) { t.stunT = 45; breakUp(sh); s.events |= EV_SHOT_HIT; }
+        }
 }
 
 void stepSammy(const Level& L, Sammy& s, const Params& P, const Input& in) {
@@ -718,6 +809,7 @@ void stepSammy(const Level& L, Sammy& s, const Params& P, const Input& in) {
     s.sounds.clear();
     const bool tick = s.t % 2 == 0;                                     // Sammy's game runs 30 ticks a second
     const int healthBefore = s.health;
+    s.invAtTick = s.invinc;
     if (in.jumpPressed) s.qJump = true;                                // presses between ticks still count
     if (in.firePressed) s.qFire = true;
     if (in.rotorPressed) s.qRotor = true;

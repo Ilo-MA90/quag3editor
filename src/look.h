@@ -9,6 +9,8 @@ struct Look {
     SDL_Renderer* r = nullptr;
     static constexpr int kTexMax = 128;                  // Sammy's sheets, then Quagmire 3's backgrounds
     SDL_Texture* tex[kTexMax] = {};
+    SDL_Texture* blueTex[kTexMax] = {};                  // (Quagmire 3) Sammy's sheets recoloured blue, for the blue hunter
+    bool blueOn = false;                                 // (the blue copies are swapped in while it's drawn)
     int tw[kTexMax] = {}, th[kTexMax] = {};
     static const char* backgroundName(int n);                // "" for Sammy's own (1-10)
     int sheet(const char* name) const;                     // index of a sheet by name, or -1
@@ -32,7 +34,7 @@ struct Look {
     void item(const Item& it, Uint8 alpha = 255);
     bool itemPicture(int sammyNo, int& sheetNo, QR& src) const;      // Sammy's picture for his item 1-13
     void itemIcon(int type, float x, float y, float w, float h);     // palette picture (render target: window)
-    void tint(bool red);                                 // (Quagmire 3) draw in red, for the red twin
+    void tint(int mode);                                 // (Quagmire 3) 0 as drawn, 1 red (red twin), 2 blue (blue hunter), 3 yellow (its flash)
     void sammy(const Sammy& s, Uint8 alpha = 255);
     void sammyStanding(float x, float y, Uint8 alpha);
     void rocks(const Sammy& s);

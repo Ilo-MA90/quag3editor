@@ -521,8 +521,25 @@ static void states(const Level& L, Sammy& s, const Params& P) {
             if (s.sub != 50 && s.sub != 51) s.sub++;
             s.fr = mkRect(0, 0, 0, 0); s.r = mkRect(s.r.l, s.r.t, s.r.l, s.r.t);
         }
-        if (s.sub == 50) { s.teleportNow = true; s.sounds.push_back(450); }   // gone: off to where it leads
+        if (s.sub == 50) {                                        // gone: off to where it leads
+            s.teleportNow = true;
+            // "All right!" (450) as he leaves the level by the exit. (Sammy said it at any teleporter, as each one took
+            // him to a new screen; Quagmire 3's teleporters in a level are quiet.)
+            if (L.hasExit() && s.termIdx == 0) s.sounds.push_back(450);
+        }
         break;
+    case 32: {                                                    // (Quagmire 3) the blue hunter pulls itself together:
+        // Sammy's dying backwards - in pieces for 12 ticks, then his pictures 9 to 1, each undoing its move, then standing
+        static const short F[10][4] = {{0}, {255, 0, 267, 46}, {268, 0, 280, 48}, {255, 0, 267, 46}, {281, 0, 295, 45}, {296, 0, 311, 39},
+                                       {312, 0, 328, 28}, {329, 0, 345, 21}, {329, 22, 345, 39}, {312, 29, 328, 46}};
+        static const short D[10][4] = {{0}, {0, -2, 0, 0}, {0, -2, 0, 0}, {0, 2, 0, 0}, {0, 1, 2, 0}, {0, 6, 1, 0},
+                                       {0, 11, 1, 0}, {0, 7, 0, 0}, {0, 4, 0, 0}, {0, 0, 0, 0}};
+        auto undo = [&](int k) { s.r.l -= D[k][0]; s.r.t -= D[k][1]; s.r.r -= D[k][2]; s.r.b -= D[k][3]; };
+        if (s.sub <= 12) { s.fr = mkRect(F[9][0], F[9][1], F[9][2], F[9][3]); s.sub++; }
+        else if (s.sub <= 20) { int k = 8 - (s.sub - 13); undo(k + 1); s.fr = mkRect(F[k][0], F[k][1], F[k][2], F[k][3]); s.sub++; }
+        else { undo(1); s.fr = kStand; s.st = 0; s.sub = 1; }
+        break;
+    }
     case 30:                                                      // dying (CODE 6 $4D5E): falls apart, then a life is lost
         switch (s.sub) {
         case 1: SFR(s, 2, 255, 0, 267, 46, 0, -2, 0, 0); break;
@@ -732,7 +749,7 @@ static void rotorTick(Sammy& s) {
         if (s.invT < 50 && (s.invT + 5) % 16 == 0) s.sounds.push_back(434);
         if (s.invT >= 1000) s.invT -= 1000;
         if (s.invT <= 0) { s.invinc = false; s.invT = -5; }
-    }
+    } else if (s.invT == -5) s.invT = 0;                          // (the next tick the count is back at 0)
     if (s.rotor) {
         s.rsub = s.rsub >= 29 ? 20 : s.rsub + 1;                 // the blades: pictures 20..29 round and round
         if (s.rsub == 25) { s.gas -= 2; s.sounds.push_back(460); }

@@ -21,7 +21,7 @@ const EnemyInfo kEnemyTypes[] = {
     { 8, "Spikes",          "pic158",  0,  68, 25, 11,  10,  25, "start of timer",  "spring at",         -3, 25,  3, true,  true,  "springs up on a timer; touching them is deadly"},
     {15, "Hopper",          "pic193", 282,  0, 17, 32,   6,  -6, "damage",          "jump (negative)",  -32, 17, 32, true,  true,  "jumps at Sammy when he is on its floor"},
     {20, "Gun turret",      "pic203",  0,  63, 20,  9,   5,   0, "hits to destroy", "",                   0, 20,  9, false, false, "aims and fires at Sammy"},
-    { 2, "Thrower",         "pic139", 51,   0, 26, 28,   1,  50, "",                "delay",            -23, 50, 24, true,  false, "pops up and throws a bouncing rock (deadly)"},
+    { 2, "Cannon",          "pic139",  0,   0, 50, 24,   1,  50, "",                "delay",            -23, 50, 24, true,  false, "fires bouncing cannonballs (deadly)"},
     {21, "Icicle",          "pic205",  0,   0,  9, 14,   1,   4, "",                "shake speed",        0,  9, 14, false, true,  "shakes and falls from the top of the screen"},
     { 5, "Wizard",          "pic148",  0,   0, 33, 37,   2,   5, "hits to destroy", "speed",              0, 33, 37, false, false, "flies across, dodges rocks; deadly to touch"},
     {17, "Gas thief",       "pic197",  0,   0, 34, 14,   1,   1, "",                "",                   0, 16,  7, false, false, "steals Sammy's gas and takes it to its nest"},
@@ -39,6 +39,8 @@ const EnemyInfo kEnemyTypes[] = {
     {16, "Red demon",       "pic195", 30,   0, 29, 47,   2,  10, "hits to destroy", "fireball speed",     0, 29, 47, false, true,  "appears near Sammy and throws homing fire"},
     { 6, "Nest flyers",     "pic152", 17,   0, 13,  9,  30,   2, "range",           "nest picture (1-3)", -9, 13,  9, true,  true,  "little flyers come out of a nest"},
     {30, "Red twin",        "robot", 187, 49, 17, 44,   0,   0, "",                "",                 -44, 12, 44, true,  true,  "Quagmire 3's own: a red Sammy that moves as your mirror image; only a zapper beam beats it"},
+    {31, "Blue hunter",     "robot", 187, 49, 17, 44,   0,   0, "hesitation (0.1 s)", "aim wobble (0-10)", -44, 12, 44, true,  true,  "Quagmire 3's own: a blue Sammy that hunts you down; only zappers and mines stop it"},
+    {10, "Crusher",         "crusher", 0,   3, 17,  6,   3,   0, "hums before striking", "",            6, 17,  6, true,  true,  "from the first Quagmire: hangs under a floor, hums, then drives down to the floor below and back"},
     { 4, "Electric beam",   "pic146",  0,   0, 69, 46, 150,   3, "beam length",     "pylon style (1-3)", -47, 11, 46, true,  true,  "a beam between two posts switches on and off"},
 };
 const int kEnemyTypeCount = sizeof(kEnemyTypes) / sizeof(kEnemyTypes[0]);
@@ -82,8 +84,9 @@ static int g02(int n) {                        // Sammy: round(0.2 * n) through 
 static void sound(FoeWorld& w, int id) { w.sounds.push_back(id); }
 static void killForGood(Foe& f) { f.on = false; f.gone = true; }
 static void killedForGood(Foe& f) { killForGood(f); f.killed = true; }   // (those that also clear the level's "still there" flag)
-static void hurt(FoeWorld& w, int n) { if (w.health) *w.health -= n; }
-static void kill(FoeWorld& w) { if (w.health) *w.health = 0; }
+// (nothing an enemy does hurts Sammy while he is invincible: the original kept his health as it was)
+static void hurt(FoeWorld& w, int n) { if (w.health && !w.samInvinc) *w.health -= n; }
+static void kill(FoeWorld& w) { if (w.health && !w.samInvinc) *w.health = 0; }
 static void score(FoeWorld& w, long n) { if (w.score) *w.score += n; }
 static void stamp(Foe& f, const QR& src, const QR& dst) { f.stamps.push_back({src, dst}); }
 static void unstamp(Foe& f, const QR& dst) {
@@ -393,6 +396,7 @@ static void mine(Foe& f, FoeWorld& w) {
         f.p = f.r;
     }
     if (sect(samInsetN(w), f.r) && f.st < 500) f.st = 500;
+    if (w.hunters && f.st < 500) for (const QR& h : *w.hunters) if (h.r > h.l && sect(h, f.r)) f.st = 500;   // (Quagmire 3) the blue hunter sets it off
     if (f.st == 500) {
         f.face = 1; setR(f.f, 0, 0, 79, 47); sound(w, 400);
         if (f.w6 == 1) setR(f.r, f.r.l - 33, f.r.t - 21, f.r.r + 34, f.r.b + 21);
@@ -403,8 +407,10 @@ static void mine(Foe& f, FoeWorld& w) {
         QR in = mkRect(f.r.l + 4, f.r.t + 1, f.r.r - 4, f.r.b - 4);
         if (sect(samInsetN(w), in) && samOK(w)) {
             if (f.w6 != 1) kill(w);
-            else if (f.face) { if (w.health) *w.health /= 2; f.face = 0; }
+            else if (f.face) { if (w.health && !w.samInvinc) *w.health /= 2; f.face = 0; }
         }
+        if (w.hunters) for (size_t i = 0; i < w.hunters->size(); i++) {   // (Quagmire 3) and it kills him
+            const QR& h = (*w.hunters)[i]; if (h.r > h.l && sect(h, in) && w.hunterHit) (*w.hunterHit)[i] = true; }
         if (f.st == 511) { setR(f.f, 0, 0, 0, 0); setR(f.r, f.r.l, f.r.t, f.r.l, f.r.t); }
         if (f.st == 512) killedForGood(f);                         // (CODE 3 $2A98; the count still goes on)
         f.st++;
@@ -1417,6 +1423,34 @@ static void beam(Foe& f, FoeWorld& w) {
     }
 }
 
+// ---------- the crusher: Quagmire's enemy 10 (not in Sammy). Quagmire's CODE 5 $4C2C sets it up, CODE 1 $6C18 runs it.
+// Its head (17 x 6) hangs under a floor and hums (four pictures, round and round); after its first setting's number
+// of hums it drives down 3 px a tick, a shaft growing behind it, until it is 4 px above the floor below; it waits
+// five ticks and goes back up the same way. Touching the head is deadly; rocks pass through it.
+// (w30: the floor it drives down to; w2E: hums so far; w32: shaft pieces)
+static void crusher(Foe& f, FoeWorld& w) {
+    if (sect(samInsetN(w), f.r) && samOK(w)) kill(w);
+    const int hums = std::max(1, (int)f.w6);
+    switch (f.st) {
+    case 1: setR(f.f, 0, 3, 17, 9); f.st = 2;
+            if (f.w2E >= hums) { f.w2E = 1; f.st = 10; f.w32 = 1; } break;
+    case 2: setR(f.f, 0, 9, 17, 15); f.st = 3; break;
+    case 3: setR(f.f, 0, 15, 17, 21); f.st = 4; break;
+    case 4: setR(f.f, 0, 21, 17, 27); f.st = 1; f.w2E++; break;
+    case 10:                                                    // down: a piece of shaft where the head was
+        stamp(f, mkRect(0, 0, 11, 3), mkRect(f.r.l + 3, f.r.t, f.r.r - 3, f.r.t + 3));
+        addR(f.r, 0, 3, 0, 3); f.w32++;
+        if (f.w30 - 4 <= f.r.b || f.r.b > 480) f.st = 15;
+        break;
+    case 20:                                                    // up: the shaft taken back a piece at a time
+        unstamp(f, mkRect(f.r.l + 3, f.r.t - 3, f.r.r - 3, f.r.t));
+        addR(f.r, 0, -3, 0, -3); f.w32--;
+        if (f.w32 <= 1) { f.st = 1; f.w2E = 1; }
+        break;
+    default: if (f.st >= 15 && f.st < 20) f.st++; else if (f.st < 1 || f.st > 20) f.st = 1; break;
+    }
+}
+
 // ---------- the dispatcher (CODE 3 $506E) ----------
 void stepFoe(Foe& f, FoeWorld& w) {
     if (!f.on) return;
@@ -1430,6 +1464,7 @@ void stepFoe(Foe& f, FoeWorld& w) {
     case 7: bat(f, w); break;
     case 8: spikes(f, w); break;
     case 9: mine(f, w); break;
+    case 10: crusher(f, w); break;
     case 11: launcher(f, w); break;
     case 12: spearMan(f, w); break;
     case 13: padCreature(f, w); break;
@@ -1501,7 +1536,7 @@ bool enemyPlaceTable(int t, int w6, int& a, int& b, int& c) {
     case 14: a = -43; b = 13; c = 43; return true; case 15: a = -32; b = 17; c = 32; return true;
     case 18: a = -6; b = 21; c = 6; return true;   case 19: a = -38; b = 20; c = 38; return true;
     case 22: a = -15; b = 27; c = 15; return true; case 23: a = -30; b = 31; c = 24; return true;
-    case 30: a = -44; b = 12; c = 44; return true;    // (Quagmire 3's red twin: Sammy's own box, standing)
+    case 30: case 31: a = -44; b = 12; c = 44; return true;    // (Quagmire 3's red twin and blue hunter: Sammy's own box, standing)
     }
     return false;
 }
@@ -1572,6 +1607,11 @@ Foe makeFoe(const Enemy& e, int slot, const std::vector<Plat>& plats, const std:
     if (t == 15 || t == 23 || t == 17 || t == 18 || t == 19 || t == 20 || t == 22) f.wC = (short)arg;
     if (t == 19) f.b2 = f.face;
     if (t == 2) f.st = f.wA;
+    if (t == 10) {                                                       // the crusher: the floor below it, which it drives down to
+        int cx = (f.r.l + f.r.r) / 2, best = 396;                         // (none: the bottom of the play area)
+        for (const Plat& p : plats) if (p.on && cx >= p.l && cx <= p.r && p.y >= f.r.b + 4 && p.y < best) best = p.y;
+        f.w30 = (short)best; f.w2E = 1; f.w32 = 0; f.f = mkRect(0, 3, 17, 9);
+    }
     // the floor (or bar) its routine works with
     if (t == 18) { if (bars && arg >= 1 && arg <= (int)bars->size()) { f.plat = (*bars)[arg - 1]; f.plat.on = true; f.plat.floor = -1; } }
     else if (t == 15 || t == 23 || t == 19 || t == 22) f.plat = platformNo(plats, f.wC);

@@ -400,7 +400,7 @@ struct App {
     void settleEnemy(Enemy& e) {                                // onto the floor under it (a bat: under the floor above it)
         const EnemyInfo* in = enemyInfo(e.type); if (!in || !in->onFloor) return;
         Vec2 c{enemyMidX(e), e.y - in->placeA}; float y;
-        if (e.type == 7) { if (floorAbove({c.x, c.y + 10}, 400, y)) e.y = std::round(y) + in->placeA; }
+        if (e.type == 7 || e.type == 10) { if (floorAbove({c.x, c.y + 10}, 400, y)) e.y = std::round(y) + in->placeA; }
         else if (floorBelow({c.x, c.y - 10}, 480, y) || floorBelow({c.x, -100}, 2000, y)) e.y = std::round(y) + in->placeA;
     }
     void settleItem(Item& it) {
@@ -550,7 +550,7 @@ struct App {
             pushUndo(); Enemy e; e.type = enemyType; e.w6 = in->w6; e.wA = in->wA; setEnemyFacing(e, true);
             QR b0 = placedBox(e); int bw = b0.r - b0.l, bh = std::max(1, b0.b - b0.t);
             float y; e.x = std::round(ws.x - bw / 2.0f);
-            if (e.type == 7) e.y = floorAbove(w, 200, y) ? std::round(y) + in->placeA : std::round(w.y);          // bats hang under a floor
+            if (e.type == 7 || e.type == 10) e.y = floorAbove(w, 200, y) ? std::round(y) + in->placeA : std::round(w.y);          // bats hang under a floor
             else if (in->onFloor) e.y = floorBelow(w, 200, y) ? std::round(y) + in->placeA : std::round(w.y - bh / 2.0f);
             else if (e.type == 21) e.y = 0;                                                                       // icicles hang from the top
             else e.y = std::round(w.y - bh / 2.0f);
@@ -1013,7 +1013,10 @@ struct App {
         for (auto& p : L.pads) look.pad(L, p);
         for (size_t i = 0; i < L.items.size(); i++) if (!playing || (i < sam.itemsLeft.size() && sam.itemsLeft[i])) look.item(L.items[i]);
         if (playing) { for (auto& f : sam.foes) look.foeBack(f); look.drops(sam); for (auto& f : sam.foes) look.foe(f); look.sammy(sam); look.arm(sam); look.rocks(sam);
-                       if (!sam.twins.empty()) { look.tint(true); for (auto& t : sam.twins) { look.sammy(t); look.arm(t); look.rocks(t); } look.tint(false); } }
+                       for (auto& t : sam.twins) {      // the red twins and blue hunters
+                           look.tint(t.flashT > 0 && (t.flashT / 2) % 2 == 0 ? 3 : t.twinKind == 1 ? 2 : 1);
+                           look.sammy(t); look.arm(t); look.rocks(t); }
+                       if (!sam.twins.empty()) look.tint(0); }
         else { std::vector<Plat> pl = levelPlats(L); for (auto& e : L.enemies) look.enemy(e, pl); look.sammyStanding(L.start.x, Look::floorTop(L, L.start.x, L.start.y, 400), 255); }
         look.hud(playing ? &sam : nullptr);
         { char b[16]; snprintf(b, sizeof b, "%ld", playing ? sam.score : 0L);          // Sammy: the score at (554, 428), size 18, yellow

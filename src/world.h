@@ -5,6 +5,7 @@
 #include <vector>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include "enemies.h"
 
 struct Vec2 { float x = 0, y = 0; };
@@ -162,6 +163,7 @@ struct Sammy {
     std::vector<Bar> bars;
     std::vector<std::vector<float>> trapX, trapY; std::vector<std::vector<bool>> trapOpen;   // each floor's trapdoors (x, height, open)
     bool invinc = false; int invT = 0;     // -$1806 invincible, -$1808 its count (CODE 3 $1136)
+    bool invAtTick = false;                // invincible as the tick began: what the enemies go by (a bottle protects from the next tick)
     bool onWall = false, onBar = false, armUp = false; int armT = 0;   // -$1816 on a wall's top, -$1813 hanging from a bar, -$1814 arm up, -$1804 its count
     QR armR{};                             // where the arm was drawn (-$3F0)
     std::vector<QR> signs;                 // the level's signs (boxes)
@@ -202,9 +204,17 @@ struct Sammy {
     bool isTwin = false, twinZap = false, twinGone = false;
     int twinIdx = -1, stunT = 0, twinDmg = 20; float speedK = 1;   // its enemy's index; stunned for; rock damage; roll speed
     Vec2 twinAt; int twinFace = 1;         // where it beams in (as a teleporter point), which way it then faces
+    // the blue hunter (enemy type kHunterType) is a twin too (twinKind 1): run by its own brain (hunter.inc)
+    int twinKind = 0;                      // 0 the red twin, 1 the blue hunter
+    bool huntNoThrow = false;              // (self-test only, set on the player's Sammy: hunters don't throw)
+    int huntDelay = 0, flashT = 0, hesitate = 0, wobble = 0; unsigned huntRng = 12345;
+    std::shared_ptr<struct HuntMap> hmap;  // the hunter's map of the level (built once, shared by copies)
+    std::shared_ptr<struct HuntBrain> brain;   // what it is doing (its route, a move it has committed to...)
 };
 enum { PK_FLOOR, PK_LIFT, PK_WALL, PK_BAR, PK_LADDER };
 constexpr int kTwinType = 30;              // Quagmire 3's own enemy: the red twin (not in Sammy)
+constexpr int kHunterType = 31;            // Quagmire 3's own enemy: the blue hunter (not in Sammy)
+void huntMapInfo(const struct Sammy& t, int& nodes, int& moves);   // the blue hunter's map: places to stand, moves between them
 constexpr int kHealthMax = 131, kStunFrames = 142, kRespawnFrames = 45;
 enum { EV_HURT = 1024, EV_LIFE_LOST = 2048, EV_STUN = 4096, EV_FIRE = 256, EV_SHOT_HIT = 512, EV_JUMP = 1, EV_LAND = 2, EV_PICKUP = 4, EV_TELEPORT = 8, EV_ROTOR_ON = 16, EV_ROTOR_OFF = 32, EV_GOAL = 64, EV_FELL = 128 };
 

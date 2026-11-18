@@ -85,7 +85,8 @@ As in Sammy, a level is finished by getting from the start to the exit teleporte
 **Q**. Sammy reaches up to it, beams away (both animations are the original's), and the next level file in the
 folder starts, keeping score, lives, health, gas and rocks. Sammy arrives under the start dome. Teleporters inside a
 level come in numbered pairs and work the same way (Q under one, and he appears under the other). Unlike Sammy, which
-loaded the level again around him, only Sammy moves: lifts, enemies, trapdoors and the lock carry on smoothly. One change from Sammy: losing a life always puts him back under the level's start
+loaded the level again around him, only Sammy moves: lifts, enemies, trapdoors and the lock carry on smoothly, and the "All right!" voice is kept
+for leaving by the exit. One change from Sammy: losing a life always puts him back under the level's start
 teleporter, not under the teleporter he last came in by, so a teleporter can be used as a trap. Older level files with a "goal" floor still open: the middle of that floor becomes the
 exit.
 
@@ -110,7 +111,7 @@ a direction, a launcher deciding to fire), which no two runs share.
 | Spikes | spring up on a timer; deadly | timer start, spring at |
 | Hopper | jumps at Sammy when he is on its floor; each rock hit makes it hurt less | damage, jump |
 | Gun turret | aims at Sammy in 7 directions and fires; destroyed after its hits | hits |
-| Thrower | pops up and throws a rock that bounces along floors; deadly | delay |
+| Cannon | fires cannonballs that bounce along floors; deadly | delay |
 | Icicle | shakes, then falls (3 sizes, up to 90 damage) | shake speed |
 | Wizard | flies across and back, turns away from rocks thrown at it; deadly to touch | hits, speed |
 | Gas thief | flies at Sammy when he has gas and steals it, takes it to its nest; hit it and it comes back to kill | |
@@ -128,6 +129,7 @@ a direction, a launcher deciding to fire), which no two runs share.
 | Red demon | appears near Sammy and throws homing fire | hits, fire speed |
 | Nest flyers | little flyers come out of a nest | range, nest picture |
 | Electric beam | a beam between two posts switches on and off; deadly; it knocks down bats | beam length, posts |
+| Crusher | from the first Quagmire: hangs under a floor and hums, then drives down to the floor below and back up; deadly to touch, rocks pass through it | hums before striking |
 
 Health is 131 and Sammy has 3 lives to spare, as in Sammy (the game ends when he loses one with none left); each
 enemy does its own damage as in Sammy (the red bird 2 every second frame, spikes and beams kill outright). At 0 health
@@ -154,7 +156,36 @@ so its rocks go the mirrored way). Differences from Sammy:
 - only an electric beam (zapper) gets rid of it, and it can't be zapped while beaming in. When you lose a life
   it beams back in at its start, even if it was zapped, so the puzzle has to be solved in one life.
 
-It doesn't pick up items, use teleporters or the exit, or open the code lock, and the other enemies ignore it.
+It does what your **Q** does, where he stands: he picks up an item (it's used up on him: a poison potion or the
+deadly bottle kills him, anything else simply does nothing and is gone) and presses a code lock button (if you
+both press at once, yours counts). His rocks hit enemies as yours do, the points going to you, and set off mines.
+He can't use teleporters, the exit or signs, and the other enemies ignore him.
+
+## The blue hunter (Quagmire 3's own enemy)
+
+A second robot, Sammy in blue (the blue robot in the enemy palette), placed standing on a floor. It isn't in Sammy,
+so the "As in Sammy?" panel lists it. It runs on Sammy's own body and movement, driven by a brain that hunts you:
+
+- **Coming in:** it doesn't beam in. Sammy's dying plays backwards (it pulls itself together), then it waits about
+  3 seconds before it starts. This happens at the level's start, after you lose a life, and after it falls off.
+- **Hunting:** it always knows where you are and takes the quickest way it can manage: rolling, rolling off edges,
+  running jumps, ladders and lifts (walking or jumping on and off, waiting for the lift). Every move it can make
+  is worked out when the level starts by trying it with Sammy's real movement, so it never tries a jump that
+  can't work. **It never uses teleporters**: teleporting is how you get away. With no way to you, it stands and
+  shrugs until one opens (a lift coming back, say).
+- **Throwing:** when a rock from where it stands would hit you, it stops, aims and throws. One hit kills you.
+  Its rocks hit other enemies as yours do (the points go to you), and kill the red twin in one hit; it shoots
+  the red twin when that is in its way.
+- **Touching it** kills you at once, with a zap; it flashes yellow.
+- **Stopping it:** your rocks and the red twin's stun it for 1.5 seconds. Mines kill it (it walks straight into
+  them). Zappers: it ducks a high beam and jumps a low one when the emitter lights up, so a zapper gets it only
+  if it's stunned under the beam, or too slow. Killed, it's gone until you lose a life.
+- While you're invincible, neither its rocks nor touching it can hurt you.
+- **Settings** (9 / 0 and - / = with it selected): **hesitation** (tenths of a second it pauses before each throw,
+  and before it reacts to a zapper's warning; 0, the default, is a perfect hunter) and **aim wobble** (0-10: how
+  far off its aim can be; 0, the default, is dead on). In tests against a robot rolling to and fro, a perfect
+  hunter hits with about 80% of its rocks, at wobble 10 about 30%.
+- Not in this version: the rotor, and hanging from bars.
 
 ## Items
 

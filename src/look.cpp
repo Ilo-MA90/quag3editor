@@ -6,14 +6,16 @@
 #include <vector>
 #include "sammy_art.inc"
 #include "q3_backgrounds.inc"
+#include "quagmire_art.inc"
 #include <cstring>
 
 int Look::sheet(const char* name) const {
     for (int i = 0; i < kArtSheetCount && i < kTexMax; i++) if (!std::strcmp(kArtSheets[i].name, name)) return i;
+    for (int i = 0; i < kQuagArtCount; i++) if (!std::strcmp(kQuagArtSheets[i].name, name)) return kArtSheetCount + kQ3BackgroundCount + i;   // the first Quagmire's
     int n; if (std::sscanf(name, "bg%d", &n) == 1 && n > 10 && n - 11 < kQ3BackgroundCount && kArtSheetCount + n - 11 < kTexMax) return kArtSheetCount + n - 11;   // Quagmire 3's backgrounds
     return -1;
 }
-static_assert(kArtSheetCount + kQ3BackgroundCount <= Look::kTexMax, "more pictures than Look can hold: raise kTexMax");
+static_assert(kArtSheetCount + kQ3BackgroundCount + kQuagArtCount <= Look::kTexMax, "more pictures than Look can hold: raise kTexMax");
 const char* Look::backgroundName(int n) { return n > 10 && n - 11 < kQ3BackgroundCount ? kQ3Backgrounds[n - 11].name : ""; }
 
 bool Look::init(SDL_Renderer* ren) {
@@ -26,8 +28,9 @@ bool Look::init(SDL_Renderer* ren) {
         SDL_SetTextureScaleMode(tex[k], SDL_ScaleModeNearest);
         tw[k] = b.w; th[k] = b.h;
     }
-    for (int i = 0; i < kArtSheetCount && i < kTexMax; i++) {
-        const ArtSheet& a = kArtSheets[i];
+    for (int j = 0; j < kArtSheetCount + kQuagArtCount; j++) {     // Sammy's sheets, then the first Quagmire's (after the backgrounds)
+        const bool q = j >= kArtSheetCount; const int i = q ? kArtSheetCount + kQ3BackgroundCount + (j - kArtSheetCount) : j;
+        const ArtSheet& a = q ? kQuagArtSheets[j - kArtSheetCount] : kArtSheets[j];
         std::vector<Uint8> px((size_t)a.w * a.h * 4);
         size_t o = 0;
         for (unsigned k = 0; k + 4 < a.len && o < px.size(); k += 5)
@@ -38,6 +41,18 @@ bool Look::init(SDL_Renderer* ren) {
         SDL_SetTextureBlendMode(tex[i], SDL_BLENDMODE_BLEND);
         SDL_SetTextureScaleMode(tex[i], SDL_ScaleModeNearest);
         tw[i] = a.w; th[i] = a.h;
+        // a blue copy for the blue hunter: each colour's brightness, in blue (black stays black). (Tinting can't do
+        // it: Sammy is yellow, and yellow has no blue in it to keep)
+        for (size_t k = 0; k + 3 < px.size(); k += 4) {
+            int lum = (px[k] * 30 + px[k + 1] * 59 + px[k + 2] * 11) / 100;
+            px[k] = (Uint8)(lum * 30 / 100); px[k + 1] = (Uint8)(lum * 55 / 100); px[k + 2] = (Uint8)std::min(255, lum * 115 / 100);
+        }
+        blueTex[i] = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, a.w, a.h);
+        if (blueTex[i]) {
+            SDL_UpdateTexture(blueTex[i], nullptr, px.data(), a.w * 4);
+            SDL_SetTextureBlendMode(blueTex[i], SDL_BLENDMODE_BLEND);
+            SDL_SetTextureScaleMode(blueTex[i], SDL_ScaleModeNearest);
+        }
     }
     screen = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, kLevelW, kLevelH);
     if (!screen) return false;
@@ -243,8 +258,14 @@ static const Blade B_SPIN[9] = {{{0, 32, 15, 7}, -2}, {{0, 24, 21, 7}, -5}, {{0,
 
 void Look::sammyStanding(float x, float y, Uint8 a) { blit(ROBOT, F_STAND.x, F_STAND.y, F_STAND.w, F_STAND.h, x - F_STAND.w / 2.0f, y - F_STAND.h, false, a); }
 
-void Look::tint(bool red) {                                         // every sheet: the robot, its arm and rotor, the rocks
-    for (int i = 0; i < kTexMax; i++) if (tex[i]) SDL_SetTextureColorMod(tex[i], 255, red ? 50 : 255, red ? 40 : 255);
+void Look::tint(int mode) {                                         // every sheet: the robot, its arm and rotor, the rocks
+    static const Uint8 c[4][3] = {{255, 255, 255}, {255, 50, 40}, {255, 255, 255}, {255, 240, 40}};
+    int m = mode < 0 || mode > 3 ? 0 : mode;
+    if ((m == 2) != blueOn) {                                           // blue: Sammy's sheets' blue copies, swapped in
+        for (int i = 0; i < kTexMax; i++) if (blueTex[i]) std::swap(tex[i], blueTex[i]);
+        blueOn = m == 2;
+    }
+    for (int i = 0; i < kTexMax; i++) if (tex[i]) SDL_SetTextureColorMod(tex[i], c[m][0], c[m][1], c[m][2]);
 }
 void Look::sammy(const Sammy& s, Uint8 a) {
     if (s.dead) return;
@@ -303,10 +324,10 @@ void Look::foe(const Foe& f, Uint8 a) {
 }
 // an enemy in the editor: exactly as it looks on its first tick in the game
 void Look::enemy(const Enemy& e, const std::vector<Plat>& plats, Uint8 a) {
-    if (e.type == kTwinType) {                                          // the red twin: Sammy standing, in red
-        QR b = placedBox(e); tint(true);
+    if (e.type == kTwinType || e.type == kHunterType) {                // the red twin / blue hunter: Sammy standing, in colour
+        QR b = placedBox(e); tint(e.type == kTwinType ? 1 : 2);
         blit(ROBOT, F_STAND.x, F_STAND.y, F_STAND.w, F_STAND.h, b.l + 6 - F_STAND.w / 2.0f, (float)b.b - F_STAND.h, !enemyFacesRight(e), a);
-        tint(false); return;
+        tint(0); return;
     }
     Foe f = makeFoe(e, 2, plats);
     FoeWorld w; int hp = 131, gas = 0, lives = 3, ammo = 10; long score = 0;
@@ -336,13 +357,13 @@ void Look::drops(const Sammy& s) {
 }
 void Look::enemyIcon(int type, float x, float y, float w, float h) {
     const EnemyInfo* in = enemyInfo(type); if (!in) return;
-    if (type == kTwinType) { tint(true); type = -1; }                  // (drawn as below, in red)
+    if (type == kTwinType || type == kHunterType) { tint(type == kTwinType ? 1 : 2); type = -1; }   // (drawn as below, in colour)
     int sh = sheet(in->sheet); if (sh < 0) return;
     float k = std::min(w / in->fw, h / in->fh); k = k >= 1 ? std::floor(std::min(k, 3.0f)) : k;
     SDL_Rect src{in->fx, in->fy, in->fw, in->fh};
     SDL_FRect dst{x + (w - in->fw * k) / 2, y + (h - in->fh * k) / 2, in->fw * k, in->fh * k};
     SDL_RenderCopyF(r, tex[sh], &src, &dst);
-    if (type == -1) tint(false);
+    if (type == -1) tint(0);
 }
 void Look::rocks(const Sammy& s) {                               // a rock, or the pieces of one breaking up (CODE 3 $1EF2)
     for (auto& sh : s.shots) { if (!sh.on) continue; QR f = sh.fr.r > sh.fr.l ? sh.fr : mkRect(0, 0, 4, 4); piece(MISC, f, sh.r); }
