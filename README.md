@@ -141,6 +141,11 @@ bends down for it. Items that enemies drop do what they do in Sammy (health, roc
 
 The boost item has no Sammy picture, so it uses Sammy's potion bottle for now.
 
+**Sloping floors (Quagmire 3):** Sammy's floors are all flat, and on flat floors everything is exactly as in Sammy.
+On a floor with a real slope anywhere in it, a cannonball bounces off the floor itself at the angle it hits it
+(losing a little each bounce, rolling on downhill when it's too slow to bounce), and a spear man walks the whole
+floor end to end, up and down the slope, with his feet on it. Enemies can be placed standing on a slope.
+
 ## The red twin (Quagmire 3's own enemy)
 
 A second robot, Sammy in red, picked from the enemy palette (the red robot) and placed standing on a floor. It has no settings. It is

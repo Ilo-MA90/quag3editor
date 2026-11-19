@@ -205,8 +205,36 @@ static void throwerRock(Foe& f, FoeWorld& w) {
     addR(f.r, f.wA, dy, f.wA, dy);
     if (sect(samInset(w), f.r) && samOK(w)) kill(w);
     f.w6++;
+    auto slopedFloor = [&](const Plat& q) {                     // (Quagmire 3) a floor with a real slope anywhere in it
+        if (q.sloped()) return true;
+        if (q.floor >= 0 && w.plats) for (const Plat& o : *w.plats) if (o.floor == q.floor && o.sloped()) return true;
+        return false;
+    };
+    if (w.plats) for (const Plat& pl : *w.plats) {             // (Quagmire 3) on a sloping floor: it bounces off the floor itself
+        if (!pl.on || !slopedFloor(pl)) continue;
+        float ax = pl.x1, ay = pl.y1, bx = pl.x2, by = pl.y2;
+        float x1 = (f.r.l + f.r.r) / 2.0f, y1 = (float)f.r.b, x0 = x1 - f.wA, y0 = y1 - dy;   // its foot, now and a tick ago
+        auto side = [&](float x, float y) { return (bx - ax) * (y - ay) - (by - ay) * (x - ax); };   // < 0: above the slope
+        float s0 = side(x0, y0), s1 = side(x1, y1);
+        if (!(s0 <= 0 && s1 > 0)) continue;
+        float k = s0 / (s0 - s1), hx = x0 + (x1 - x0) * k;
+        if (hx < ax || hx > bx) continue;
+        float len = std::sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay)), nx = (by - ay) / len, ny = -(bx - ax) / len;   // its normal, up
+        float vx = (float)f.wA, vy = (float)dy, vn = vx * nx + vy * ny;
+        if (vn >= 0) continue;
+        vx -= 2 * vn * nx; vy -= 2 * vn * ny;                    // bounced off the slope, losing a little each time (as on flat floors)
+        float sp = std::sqrt(vx * vx + vy * vy), keep = sp > 1 ? (sp - 1) / sp : 0;
+        vx *= keep; vy *= keep;
+        int nwA = (int)std::lround(vx), nwC = (int)std::lround(vy);
+        if (nwA == 0) nwA = pl.sloped() ? (by > ay ? 1 : -1) : (f.wA < 0 ? -1 : 1);   // (too slow: it rolls on, downhill)
+        if (nwC > -1) nwC = -1;
+        f.wA = (short)std::max(-8, std::min(8, nwA)); f.wC = (short)std::max(-14, nwC); f.w6 = 0;
+        int foot = (int)std::floor(pl.yAt(std::max(ax, std::min(bx, x1)))) - 1;
+        setR(f.r, f.r.l, foot - 8, f.r.r, foot);
+        break;
+    }
     if (w.plats) for (const Plat& pl : *w.plats) {
-        if (!pl.on) continue;
+        if (!pl.on || slopedFloor(pl)) continue;               // (Sammy's own way, on flat floors)
         QR band = mkRect(pl.l, pl.y, pl.r, pl.y + 3);
         if (sect(f.r, band) && f.r.b > f.p.b && (pl.y + 3 > f.r.b || f.r.b - f.p.b - 1 > 0)) {
             f.wC = (short)-(f.r.b - f.p.b - 1);
@@ -453,6 +481,24 @@ static void launcher(Foe& f, FoeWorld& w) {
     }
 }
 
+// (Quagmire 3) sloping floors: whether a floor has a real slope anywhere (Sammy's are all flat), and its surface
+static bool floorHasSlope(const FoeWorld& w, int floor) {
+    if (floor < 0 || !w.plats) return false;
+    for (const Plat& o : *w.plats) if (o.floor == floor && o.on && o.sloped()) return true;
+    return false;
+}
+static bool floorSurface(const FoeWorld& w, int floor, float x, float& y) {   // its height at x (false: not over it)
+    if (!w.plats) return false;
+    for (const Plat& o : *w.plats) if (o.floor == floor && o.on && x >= o.x1 && x <= o.x2) { y = o.yAt(x); return true; }
+    return false;
+}
+static void floorSpan(const FoeWorld& w, int floor, short& l, short& r) {   // its whole width, end to end
+    if (!w.plats) return;
+    bool any = false;
+    for (const Plat& o : *w.plats) if (o.floor == floor && o.on) {
+        if (!any) { l = o.l; r = o.r; any = true; } else { l = std::min(l, o.l); r = std::max(r, o.r); } }
+}
+
 // ---------- 12: spear man (CODE 7 $2BB8) ----------
 static void spearMan(Foe& f, FoeWorld& w) {
     if (f.st == 31 || f.st == 21) {
@@ -460,7 +506,9 @@ static void spearMan(Foe& f, FoeWorld& w) {
         if (sect(s, f.r) && samOK(w)) kill(w);
     }
     if (f.st == 581) f.st = f.wC;
-    const Plat& pl = f.plat;
+    Plat pl = f.plat;
+    const bool slope = floorHasSlope(w, pl.floor);             // (Quagmire 3) on a sloping floor he walks all of it, up and down
+    if (slope) floorSpan(w, pl.floor, pl.l, pl.r);
     switch (f.st) {
     case 500: sound(w, 419); FR(f, 501, 76, 12, 94, 44); f.wC = f.w6; score(w, 275); break;
     case 1: FR(f, 2, 57, 0, 75, 32, -2, 0, -2, 0); break;
@@ -501,6 +549,9 @@ static void spearMan(Foe& f, FoeWorld& w) {
         if (f.r.l > 640) { f.r = f.q; setR(f.f, 57, 0, 75, 32); f.stamps.clear(); f.st = 6; }
         break;
     default: FR(f, f.st + 1, 76, 12, 94, 44); break;   // dazed after a hit
+    }
+    if (slope && f.st != 21 && f.st != 31) {                    // his feet on the floor where he now stands
+        float y; if (floorSurface(w, pl.floor, (f.r.l + f.r.r) / 2.0f, y)) { int b = (int)std::lround(y), d = b - f.r.b; f.r.t += d; f.r.b += d; }
     }
     f.w6 = f.st;
 }
@@ -1557,6 +1608,13 @@ static Plat platformNo(const std::vector<Plat>& plats, int k) {      // Sammy's 
     }
     return out;
 }
+// (Quagmire 3) a sloping floor's height at x, from its pieces (false: none of it there, or the floor is flat)
+static bool slopeSurface(const std::vector<Plat>& plats, int floor, float x, float& y) {
+    bool sl = false; for (const Plat& p : plats) if (p.on && p.floor == floor && p.sloped()) sl = true;
+    if (!sl) return false;
+    for (const Plat& p : plats) if (p.on && p.floor == floor && x >= p.x1 && x <= p.x2) { y = p.yAt(x); return true; }
+    return false;
+}
 int enemyPlatArg(const Enemy& e, const std::vector<Plat>& plats, const std::vector<Plat>* bars, const std::vector<QR>* walls) {
     int y = (int)std::lround(e.y), x = (int)std::lround(e.x);
     if ((e.type == 17 || e.type == 20) && walls) {                       // a gas thief's nest sits on a wall; a turret hangs on one
@@ -1580,6 +1638,8 @@ int enemyPlatArg(const Enemy& e, const std::vector<Plat>& plats, const std::vect
     int first = -1, cx = (int)std::lround(e.x) + b / 2;                 // (of floors at that height, the one under it)
     for (int k = 1; k <= 64; k++) { Plat p = platformNo(plats, k); if (!p.on || p.y + a != y) continue;
         if (cx >= p.l && cx <= p.r) return k; if (first < 0) first = k; }
+    for (int k = 1; k <= 64; k++) { float sy;                            // (Quagmire 3) standing on a sloping floor, where it is
+        if (slopeSurface(plats, k - 1, (float)cx, sy) && std::abs((int)std::lround(sy) + a - y) <= 3) return k; }
     return first;
 }
 
@@ -1589,7 +1649,8 @@ Foe makeFoe(const Enemy& e, int slot, const std::vector<Plat>& plats, const std:
     int arg = enemyPlatArg(e, plats, bars, walls);
     int a = 0, b = 0, c = 0; bool table = enemyPlaceTable(t, e.w6, a, b, c);
     int py;                                                              // the height the builder adds to
-    if (arg >= 1 && !rawPlace(t)) { Plat p = platformNo(plats, arg); py = p.on ? p.y : 0; }
+    if (arg >= 1 && !rawPlace(t)) { Plat p = platformNo(plats, arg); py = p.on ? p.y : 0;
+        float sy; if (table && slopeSurface(plats, arg - 1, x + b / 2.0f, sy)) py = (int)std::lround(sy); }   // (on a slope: where it stands)
     else py = (int)std::lround(e.y) - a;                                 // (not at a floor's height: Quagmire 3 only)
     if (arg < 0) arg = (int)std::lround(e.y);
     f.type = (short)t; f.slot = slot; f.on = true; f.b2 = 1; f.st = 1;

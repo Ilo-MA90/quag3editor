@@ -286,6 +286,7 @@ std::vector<Plat> levelPlats(const Level& L) {
             Plat p; p.on = true; p.floor = (int)i;
             p.l = (short)std::lround(std::min(g.x1, g.x2)); p.r = (short)std::lround(std::max(g.x1, g.x2));
             p.y = (short)std::lround(std::min(g.y1, g.y2));
+            if (g.x1 <= g.x2) { p.x1 = g.x1; p.y1 = g.y1; p.x2 = g.x2; p.y2 = g.y2; } else { p.x1 = g.x2; p.y1 = g.y2; p.x2 = g.x1; p.y2 = g.y1; }
             if (p.r > p.l) out.push_back(p);
         }
     return out;

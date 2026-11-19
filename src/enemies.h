@@ -4,6 +4,7 @@
 // as in Sammy. Coordinates are Sammy's own 640 x 480 screen pixels.
 #pragma once
 #include <string>
+#include <cmath>
 #include <vector>
 #include <cstdint>
 #include <vector>
@@ -35,7 +36,10 @@ struct Enemy { int type = 3; float x = 0, y = 0; int face = 1; int w6 = 1, wA = 
 std::vector<std::string> quizParts(const Enemy& e);      // the white twin's question, then its 2-4 answers
 
 // a floor seen as one of Sammy's platforms (left and right end, height)
-struct Plat { bool on = false; short l = 0, r = 0, y = 0; int floor = -1; };
+struct Plat { bool on = false; short l = 0, r = 0, y = 0; int floor = -1;
+              float x1 = 0, y1 = 0, x2 = 0, y2 = 0;    // (Quagmire 3) the floor piece itself, left end first; y is its top
+              bool sloped() const { return std::fabs(y1 - y2) > 2; }   // a real slope (Sammy's floors are all flat)
+              float yAt(float x) const { return x2 > x1 ? y1 + (y2 - y1) * (x - x1) / (x2 - x1) : y1; } };
 
 // pieces of picture an enemy leaves in the background (a nest, a turret's pad, a wreck)
 struct Stamp { QR src, dst; };

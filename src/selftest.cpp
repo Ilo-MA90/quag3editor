@@ -350,6 +350,30 @@ int selftest(const std::string& dir) {
 
     // the red twin's own Q and rocks: an item under him is used up on him (poison kills him; anything else does
     // nothing), he presses a lock button, and his rocks hit enemies with the points going to Sammy
+    // (Quagmire 3) sloping floors: cannonballs bounce off the slope itself, and spear men walk up and down it
+    for (int dir = 0; dir < 2; dir++) {
+        Level h; h.load(std::string("quagmire3-level 1\nstart 40 450\nfloor 20,450 100,450\nfloor 20,200 200,200 400,330 620,330\n")
+                        + (dir == 0 ? "enemy 2 120 177 right 1 30\n" : "enemy 2 560 307 left 1 30\n"));
+        if (dir == 1) h.load("quagmire3-level 1\nstart 40 450\nfloor 20,450 100,450\nfloor 20,330 220,330 420,200 620,200\nenemy 2 560 177 left 1 30\n");
+        Sammy s = newSammy(h); int worst = 0, bounces = 0, airBounce = 0, below = 0, maxX = 0, minX = 999;
+        for (int f = 0; f < 900; f++) { Input in; stepSammy(h, s, P, in);
+            const Foe& c = s.foes[0]; if (c.st != 104) continue;
+            float cx = (c.r.l + c.r.r) / 2.0f, y; if (!floorYAt(h.floors[1], cx, y)) continue;
+            maxX = std::max(maxX, (int)cx); minX = std::min(minX, (int)cx);
+            if (c.r.b > y + 4) { below++; worst = std::max(worst, (int)(c.r.b - y)); }
+            if (c.w6 == 0) { bounces++; if (std::fabs(c.r.b - y) > 4) airBounce++; } }
+        check(bounces > 3 && airBounce == 0 && below == 0 && (dir == 0 ? maxX > 380 : minX < 240),
+              std::string("cannonball on a sloping floor: bounces on the floor itself, never in mid-air or under it (") + (dir ? "uphill start" : "downhill") + ", " + std::to_string(bounces) + " bounces, " + std::to_string(airBounce) + " in the air, " + std::to_string(below) + " under)");
+    }
+    {   Level h; h.load("quagmire3-level 1\nstart 40 450\nfloor 20,450 100,450\nfloor 100,200 250,200 450,320 600,320\nenemy 12 300 203 left 3 3\n");
+        Sammy s = newSammy(h); int off = 0, lo = 999, hi = 0;
+        for (int f = 0; f < 3000; f++) { Input in; stepSammy(h, s, P, in);
+            const Foe& m = s.foes[0]; if (m.st < 1 || m.st > 9) continue;
+            float cx = (m.r.l + m.r.r) / 2.0f, y; if (!floorYAt(h.floors[1], cx, y)) { off++; continue; }
+            if (std::fabs(m.r.b - y) > 1.5f) { if (getenv("QDBG") && off < 6) fprintf(stderr, "spear st%d box %d-%d bottom %d floorY %.1f plat %d\n", m.st, m.r.l, m.r.r, m.r.b, y, m.plat.floor); off++; } lo = std::min(lo, (int)m.r.l); hi = std::max(hi, (int)m.r.r); }
+        check(off == 0 && lo < 200 && hi > 500, "spear man: walks the whole sloping floor, feet on it (" + std::to_string(lo) + "-" + std::to_string(hi) + ", " + std::to_string(off) + " off)");
+    }
+
     // the white twin: Q facing him asks his question; right, he dies for the rest of the level; wrong, he shoots (one hit kills)
     {   Level rt; rt.load("quagmire3-level 1\nstart 100 300\nfloor 20,300 620,300\nenemy 32 300 256 left 2 0 q:3 apples, take 1?|3|2|1\n");
         check(rt.enemies.size() == 1 && rt.enemies[0].text == "3 apples, take 1?|3|2|1" && rt.enemies[0].w6 == 2, "white twin: his question is loaded");
