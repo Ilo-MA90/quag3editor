@@ -1,0 +1,24 @@
+quagmire3-level 1
+name The Collapse
+background 27
+acid 470 100 3 13
+tiles 13
+start 100 390
+exit 605 70
+floor 20,390 620,390
+floor 300,310 620,310
+floor 20,230 360,230
+floor 20,150 250,150
+floor 285,150 400,150
+floor 435,150 520,150
+floor 586,70 625,70
+ladder 560 310 390
+ladder 320 230 310
+ladder 40 150 230
+lift 522 150 updown wide -1 70 156
+enemy 31 20 346 right 10 8
+item ammo5 600 307
+item points 340 143
+enemy 21 200 0 right 1 4
+enemy 21 470 0 right 1 5
+enemy 7 200 236 right 1 1

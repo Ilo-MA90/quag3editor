@@ -1,0 +1,24 @@
+quagmire3-level 1
+name Sammy Awakes
+background 31
+tiles 4
+acid 470 66 4 13
+start 40 390
+exit 45 60
+floor 20,390 70,390
+floor 124,390 140,390
+floor 198,390 214,390
+floor 270,390 286,390
+floor 344,390 360,390
+floor 414,390 430,390
+floor 488,390 620,390
+floor 560,300 620,300
+floor 396,300 426,300
+floor 20,300 250,300
+floor 70,210 300,210
+floor 330,120 560,120
+floor 20,60 80,60
+ladder 592 300 390
+bar 412 548 254
+item fuel 411 295.5
+bar 232 388 254
