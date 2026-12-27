@@ -1,0 +1,27 @@
+quagmire3-level 1
+name Learned to walk...
+background 54
+tiles 13
+start 40 370
+exit 584.5 85
+floor 20,380 530,380
+floor 550,129 615,129
+floor 550,40 620,40
+item fuel 510 375.5
+item fuel 470 375.5
+item fuel 490 375.5
+item fuel 450 375.5
+wall 606 40 129 pillar
+wall 556 40 129 pillar targets
+enemy 7 556 135 right 1 1
+enemy 7 566 135 right 1 1
+enemy 7 586 135 right 1 1
+enemy 7 596 135 right 1 1
+enemy 7 576 135 right 1 1
+enemy 7 606 135 right 1 1
+enemy 5 304 176 right 2 5
+enemy 34 53 50 right 0 0
+enemy 34 553 214 right 0 0
+enemy 34 193 130 right 0 0
+enemy 34 163 320 right 0 0
+enemy 34 453 49 right 0 0

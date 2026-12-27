@@ -1,0 +1,18 @@
+quagmire3-level 1
+name The Twins' Last Stand
+background 27
+tiles 13
+start 60 376
+exit 430 140
+floor 30,376 610,376
+floor 30,260 610,260
+floor 180,140 460,140
+ladder 580 260 376
+ladder 200 140 260
+enemy 30 560 332 left 0 0
+enemy 4 250 329 right 140 3
+enemy 31 40 216 right 6 6
+enemy 4 300 213 right 200 3
+enemy 9 520 255 right 1 0
+enemy 32 330 96 left 2 0 q:What beats the red twin?|A rock|A zapper|A mine
+item ammo5 450 373

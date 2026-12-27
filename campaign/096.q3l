@@ -1,0 +1,21 @@
+quagmire3-level 1
+name Overflow
+background 27
+acid 470 80 3 13
+tiles 13
+start 60 390
+exit 60 60
+floor 20,390 180,390
+floor 246,300 400,300
+floor 466,210 620,210
+floor 200,120 520,120
+floor 20,60 240,60
+lift 182 390 updown wide -1 300 396
+lift 402 300 updown wide -1 210 306
+ladder 480 120 210
+ladder 220 60 120
+item ammo5 300 297
+item fullhealth 550 203
+enemy 27 580 190 left 0 0
+enemy 16 584 18 right 2 10
+enemy 1 350 290 left 1 20

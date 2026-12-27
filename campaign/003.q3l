@@ -1,0 +1,12 @@
+quagmire3-level 1
+name Meanies
+background 48
+tiles 5
+start 60 360
+exit 576 362
+floor 40,360 150,360
+floor 195,360 463,360
+floor 510,359 600,359
+item ammo5 130 357
+enemy 3 429 333 left 3 32
+enemy 7 400 366 right 1 1

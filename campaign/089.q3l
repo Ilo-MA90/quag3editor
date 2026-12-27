@@ -1,0 +1,26 @@
+quagmire3-level 1
+name Friendly Fire
+background 21
+tiles 19
+start 40 370
+exit 590 100
+floor 20,370 110,370
+floor 150,360 170,360
+floor 210,350 230,350
+floor 270,340 290,340
+floor 330,340 350,340
+floor 390,330 410,330
+floor 450,320 620,320
+enemy 11 600 288 left 1 1
+ladder 470 210 320
+floor 460,210 620,210
+floor 400,200 420,200
+floor 340,190 360,190
+floor 280,180 300,180
+floor 220,170 240,170
+floor 120,160 180,160
+floor 110,110 300,110
+floor 340,100 620,100
+ladder 130 110 160
+enemy 16 584 18 right 2 10
+item ammo5 600 207

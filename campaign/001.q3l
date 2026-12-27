@@ -1,0 +1,11 @@
+quagmire3-level 1
+name Debut
+background 48
+tiles 5
+start 52 60
+exit 581 265
+floor 22,262 132,262
+floor 316,264 606,264
+lift 209 263 across narrow 1 149 300
+enemy 8 395 261 right 10 25
+enemy 8 493 261 right 10 25

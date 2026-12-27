@@ -1,0 +1,25 @@
+quagmire3-level 1
+name Double Trouble
+background 34
+tiles 10
+start 40 370
+exit 40 140
+floor 20,370 120,370
+floor 160,370 260,370
+floor 300,355 320,355
+floor 350,340 370,340
+floor 400,325 420,325
+floor 450,310 470,310
+floor 500,300 620,300
+ladder 590 180 300
+floor 380,180 620,180
+floor 330,170 350,170
+floor 270,160 290,160
+floor 210,150 230,150
+floor 20,140 170,140
+enemy 14 230 327 right 5 5
+enemy 19 560 262 left 1 1
+enemy 19 450 142 left 1 1
+enemy 14 110 97 right 5 5
+item ammo5 140 367
+item ammo5 610 297

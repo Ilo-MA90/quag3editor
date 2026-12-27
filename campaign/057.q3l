@@ -1,0 +1,19 @@
+quagmire3-level 1
+name So long sucker
+background 23
+tiles 8
+start 67 94
+exit 600 382
+floor -45,109 625,109
+floor 251,199 331,199
+floor 170,336 250,336
+floor 338,265 418,265
+floor 535,382 625,382
+pad 1 227 340
+pad 1 364 266
+pad 2 560 382
+pad 2 275 199
+ladder 181 109 336
+ladder 304 109 199
+ladder 392 109 265
+enemy 31 -14 65 right 0 0

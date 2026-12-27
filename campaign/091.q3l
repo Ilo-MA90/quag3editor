@@ -1,0 +1,22 @@
+quagmire3-level 1
+name Everything Must Go
+background 25
+tiles 9
+start 60 380
+exit 40 70
+floor 20,380 620,380
+floor 20,270 500,270
+floor 120,160 620,160 trap=570
+floor 20,70 200,70
+ladder 480 270 380
+ladder 140 160 270
+ladder 170 70 160
+enemy 22 300 365 left 1 2
+enemy 9 250 265 right 2 0
+enemy 7 350 166 right 1 1
+enemy 2 560 137 left 1 80
+enemy 10 300 166 right 3 0
+item ammo5 150 377
+item ammo5 400 267
+item fullhealth 600 153
+enemy 23 350 240 left 2 5

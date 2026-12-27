@@ -1,0 +1,19 @@
+quagmire3-level 1
+name Crush Hour
+background 13
+tiles 9
+start 60 380
+exit 60 150
+floor 20,380 200,380
+floor 266,260 620,260
+floor 20,150 620,150
+floor 20,60 300,60
+lift 202 380 updown wide -1 260 386
+ladder 580 150 260
+enemy 10 330 156 right 2 0
+enemy 10 400 156 right 3 0
+enemy 10 470 156 right 4 0
+enemy 10 120 66 right 4 0
+item ammo5 560 257
+enemy 11 200 118 right 1 1
+enemy 22 450 245 left 1 2

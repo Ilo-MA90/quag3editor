@@ -1,0 +1,12 @@
+quagmire3-level 1
+name Motion Sickness
+background 47
+tiles 1
+start 58 219
+exit 595 140
+floor 21,243 121,243
+floor 562,140 621,140
+item points 107 236
+wheel 235 246 80 4 30 narrow 0
+wheel 425 159 80 4 30 narrow 0
+enemy 7 591 146 right 1 1

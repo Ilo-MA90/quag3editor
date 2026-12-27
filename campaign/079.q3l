@@ -1,0 +1,17 @@
+quagmire3-level 1
+name Knight Watch
+background 66
+tiles 17
+start 60 370
+exit 600 120
+floor 20,370 620,370
+floor 20,240 620,240 trap=520:seen
+floor 400,120 620,120
+ladder 600 240 370
+ladder 420 120 240
+enemy 19 300 332 left 1 1
+enemy 19 200 202 right 1 1
+item ammo5 150 367
+item ammo5 500 237
+enemy 26 470 200 right 0 0
+enemy 12 520 88 left 3 3

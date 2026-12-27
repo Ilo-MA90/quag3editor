@@ -1,0 +1,22 @@
+quagmire3-level 1
+name Breach
+background 43
+tiles 4
+start 60 380
+exit 180 80
+floor 20,380 620,380
+floor 20,270 400,270
+floor 240,160 620,160
+floor 20,80 200,80
+item ammo5 300 157
+pad 1 580 160
+pad 1 60 80
+pad 2 121 80
+pad 2 520 380
+ladder 380 270 380
+ladder 260 160 270
+enemy 1 100 260 right 1 20
+enemy 7 450 166 right 1 1
+enemy 3 200 353 right 1 10
+enemy 13 350 148 right 2 2
+enemy 13 479 148 right 2 2

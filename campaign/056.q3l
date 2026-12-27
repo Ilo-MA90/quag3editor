@@ -1,0 +1,15 @@
+quagmire3-level 1
+name Hot Pursuit
+background 23
+tiles 8
+start 60 380
+exit 584 376
+floor 555,379 615,379
+floor 460,400 620,400
+floor -46,380 364,380
+floor 30,80 610,80
+floor 580,290 600,290
+ladder 131 80 380
+ladder 580 80 290
+lift 445 380 across narrow 1 365 556
+enemy 31 -18 336 right 0 0

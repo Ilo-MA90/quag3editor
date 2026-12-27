@@ -1,0 +1,17 @@
+quagmire3-level 1
+name Snake Pit
+background 66
+tiles 17
+start 60 320
+exit 600 320
+floor 20,320 200,320
+floor 300,320 340,320
+floor 440,320 620,320
+bar 176 324 274
+bar 316 464 274
+enemy 18 380 268 right 1 1
+item ammo5 100 317
+item ammo5 320 317
+enemy 18 230 268 right 1 2
+enemy 3 520 293 left 1 6
+enemy 6 500 311 right 30 1

@@ -1,0 +1,15 @@
+quagmire3-level 1
+name Respite
+background 34
+tiles 10
+start 220 243
+exit 463 231
+floor 201,241 481,241 trap=321
+floor 460,400 620,400
+floor 412,156 482,156
+item fullhealth 256 234
+item life 267 234
+item ammo5 282 238
+item ammo5 296 238
+wall 423 160 241 pillar
+lock 362 241 3 3 1,2,3 wall 1

@@ -1,0 +1,17 @@
+quagmire3-level 1
+name Turret Run
+background 21
+tiles 19
+start 60 370
+exit 60 240
+floor 20,370 620,370
+floor 20,240 500,240
+wall 300 250 330 pillar
+wall 560 120 230 pillar
+ladder 480 240 370
+enemy 20 280 280 left 5 0
+enemy 20 540 160 left 5 0
+item ammo5 150 367
+item ammo5 400 367
+enemy 26 240 200 right 0 0
+enemy 26 140 200 right 6 0

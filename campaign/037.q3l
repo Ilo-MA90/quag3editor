@@ -1,0 +1,11 @@
+quagmire3-level 1
+name Combat Training
+background 51
+tiles 2
+start 60 305
+exit 575 50
+floor 20,301 620,301
+floor 540,88 610,88
+item scroll 95 294.5
+ladder 594 88 301
+enemy 33 556 261 left 0 0

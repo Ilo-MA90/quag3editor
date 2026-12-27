@@ -1,0 +1,17 @@
+quagmire3-level 1
+name Mindi Zone
+background 13
+tiles 9
+start 83 76
+exit 571 258
+floor 20,400 300,400
+floor 460,400 620,400
+floor 62,128 362,128
+floor 510,380 504,379 600,380
+enemy 10 139 0 right 3 0
+enemy 10 172 0 right 4 0
+enemy 10 202 1 right 5 0
+enemy 10 232 2 right 6 0
+enemy 10 262 1 right 7 0
+enemy 10 292 1 right 8 0
+enemy 10 322 1 right 9 0

@@ -1,0 +1,18 @@
+quagmire3-level 1
+name Foundry
+background 66
+tiles 17
+start 600 370
+exit 60 150
+floor 20,370 620,370
+floor 120,260 620,260
+floor 20,150 400,150
+ladder 140 260 370
+ladder 380 150 260
+enemy 10 250 266 right 3 0
+enemy 10 350 266 right 4 0
+enemy 10 450 266 right 5 0
+enemy 2 560 237 left 1 70
+enemy 10 200 156 right 2 0
+item ammo5 500 367
+enemy 3 300 343 right 1 10

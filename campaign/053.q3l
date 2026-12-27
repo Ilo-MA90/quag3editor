@@ -1,0 +1,15 @@
+quagmire3-level 1
+name Cat & Mouse
+background 29
+tiles 7
+start 62 103
+exit 570 370
+floor 460,400 620,400
+floor 27,123 617,123
+floor 35,370 605,370
+floor 36,280 606,280 trap=561:seen
+floor 31,200 611,200 trap=61:seen trap=591:seen
+ladder 61 280 370
+ladder 571 123 200
+ladder 322 200 280
+enemy 31 562 326 left 0 0

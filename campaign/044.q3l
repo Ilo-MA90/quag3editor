@@ -1,0 +1,14 @@
+quagmire3-level 1
+name Crossfire
+background 20
+tiles 13
+start 300 370
+exit 460 170
+floor 20,370 620,370
+floor 384,170 500,170
+lift 320 370 updown wide -1 170 376
+enemy 2 20 347 right 1 50
+enemy 2 570 347 left 1 75
+item ammo5 450 367
+enemy 11 150 338 right 1 1
+enemy 21 200 0 right 1 4

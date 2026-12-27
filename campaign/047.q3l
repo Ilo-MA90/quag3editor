@@ -1,0 +1,12 @@
+quagmire3-level 1
+name Reflection
+background 19
+tiles 11
+start 60 370
+exit 600 250
+floor 20,370 620,370
+floor 480,250 620,250
+ladder 500 250 370
+enemy 30 400 326 left 0 0
+enemy 4 300 323 right 80 3
+item ammo5 150 367

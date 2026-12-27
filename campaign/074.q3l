@@ -1,0 +1,17 @@
+quagmire3-level 1
+name Piston Row
+background 13
+tiles 9
+start 60 370
+exit 600 370
+floor 20,370 620,370
+floor 100,280 540,280
+enemy 10 140 286 right 2 0
+enemy 10 210 286 right 3 0
+enemy 10 280 286 right 4 0
+enemy 10 350 286 right 2 0
+enemy 10 420 286 right 3 0
+enemy 10 490 286 right 4 0
+item ammo5 560 367
+item points 320 363
+enemy 1 300 360 right 1 20

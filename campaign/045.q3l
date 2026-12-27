@@ -1,0 +1,40 @@
+quagmire3-level 1
+name Debug Warehouse
+background 20
+tiles 13
+start 64 81
+exit 605.5 331.2
+floor 557,357.2 622,357.2
+floor 45,123 125,123
+floor 290,120 370,120
+floor 40,250 120,250
+floor 202,362 292,362
+floor 538,120 618,120
+floor 380,383 460,383
+floor 290,250 360,250
+floor 22,365 152,365
+pad 1 59 248
+pad 1 561 120
+pad 2 226 363
+pad 2 441 384.2
+pad 3 40 369
+pad 3 349 120
+pad 4 404 383
+pad 4 100 123
+pad 5 268 362
+pad 5 309 120
+pad 6 570 357.2
+pad 6 342 250
+pad 7 89 365
+pad 7 308 250
+pad 8 138 365
+pad 8 598 121
+pad 9 99 250
+pad 9 497 14
+lift 126 183 updown narrow -1 123 249
+lift 185 122 across narrow -1 125 276
+enemy 14 63 322 right 5 5
+enemy 7 597 126 right 1 1
+enemy 7 297 126 right 1 1
+enemy 7 107 256 right 1 1
+enemy 7 557 363 right 1 1

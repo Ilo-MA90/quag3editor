@@ -1,0 +1,14 @@
+quagmire3-level 1
+name Minefield
+background 50
+tiles 3
+start 58 250
+exit 581 226
+floor 22,259 622,259 trap=311
+item ammo5 94 256
+item deadly 613 252
+enemy 9 152 254 right 1 0
+enemy 9 261 254 right 1 0
+enemy 9 366 254 right 1 0
+enemy 9 469 254 right 1 0
+enemy 7 529 265 right 1 1

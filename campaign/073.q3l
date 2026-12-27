@@ -1,0 +1,21 @@
+quagmire3-level 1
+name Unlikely Allies
+background 13
+tiles 9
+start 71 343
+exit 575 368
+floor 30,376 610,376
+floor 31,285 611,285
+floor 31,201 611,201
+floor 31,124 611,124
+floor 30,60 610,60
+ladder 61 124 201
+ladder 567 201 285
+ladder 571 60 124
+wall 107 290 376 pillar
+wall 32 290 376 pillar
+lock 52 290 2 3 1,2,3 wall 1
+enemy 30 62 16 right 0 0
+enemy 4 123 154 left 410 2
+enemy 4 124 238 right 410 -4
+enemy 4 122 77 right 410 1

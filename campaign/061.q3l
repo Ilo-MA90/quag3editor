@@ -1,0 +1,18 @@
+quagmire3-level 1
+name Acid Test
+background 34
+tiles 10
+acid 470 190 5 11
+start 60 390
+exit 590 120
+floor 20,390 620,390
+floor 300,300 620,300
+floor 20,210 360,210
+floor 240,120 620,120
+ladder 560 300 390
+ladder 320 210 300
+ladder 260 120 210
+enemy 31 20 346 right 12 8
+item ammo5 200 387
+item fullhealth 100 203
+enemy 27 450 280 right 0 0

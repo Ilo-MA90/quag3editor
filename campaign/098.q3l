@@ -1,0 +1,31 @@
+quagmire3-level 1
+name The Long Way Up
+background 27
+tiles 13
+start 60 390
+exit 120 50
+floor 20,390 620,390
+floor 400,300 620,300
+floor 20,210 300,210
+floor 440,120 620,120
+floor 20,50 160,50
+floor 280,120 380,120
+floor 330,255 380,255
+ladder 420 300 390
+pad 1 580 300
+pad 1 60 210
+ladder 280 120 210
+enemy 7 500 126 right 1 1
+enemy 1 200 200 right 1 20
+item fuel 350 115.5
+item fuel 600 115.5
+item ammo5 200 387
+item scroll 450 293.5
+item points 355 248
+enemy 26 510 350 left 0 0
+enemy 26 582 350 left 8 0
+enemy 26 220 170 left 0 0
+wall 620 40 110 pillar
+enemy 17 616 33 right 1 1
+enemy 6 300 381 right 50 3
+enemy 13 250 198 right 2 2

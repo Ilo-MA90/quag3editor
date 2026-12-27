@@ -1,0 +1,20 @@
+quagmire3-level 1
+name Open The Hanger
+background 54
+tiles 13
+start 40 249
+exit 599 242
+floor 24,374 84,374
+floor 570,260 630,260
+floor 567,172 627,172
+floor 280,78 360,78
+item fuel 54 369.5
+item fuel 74 369.5
+wall 569 180 260 pillar
+wall 620 174 264 pillar
+lock 307 79 1 2 1,2 wall 1
+enemy 5 33 124 right 2 5
+enemy 7 287 84 right 1 1
+enemy 7 307 84 right 1 1
+enemy 7 607 266 right 1 1
+enemy 5 584 33 left 2 5

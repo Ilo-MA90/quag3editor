@@ -1,0 +1,13 @@
+quagmire3-level 1
+name Firearms Training
+background 48
+tiles 5
+start 299 307
+exit 137 277
+floor 112,319 312,319
+item ammo5 233 316
+wall 213 285 319 pillar targets
+enemy 34 454 322 right 0 0
+enemy 34 453 261 right 0 0
+enemy 34 415 291 right 0 0
+enemy 34 83 285 right 0 0

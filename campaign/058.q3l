@@ -1,0 +1,19 @@
+quagmire3-level 1
+name Doors
+background 23
+tiles 8
+start 300 370
+exit 380 120
+floor 20,370 620,370
+floor 20,240 180,240
+floor 460,240 620,240
+floor 240,120 400,120
+pad 1 560 370
+pad 1 100 240
+pad 2 150 240
+pad 2 520 240
+pad 3 580 240
+pad 3 260 120
+enemy 13 100 228 right 2 2
+enemy 13 540 228 right 2 2
+item ammo5 500 367

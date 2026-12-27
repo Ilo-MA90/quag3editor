@@ -1,0 +1,16 @@
+quagmire3-level 1
+name Beam Me Up
+background 43
+tiles 4
+start 60 360
+exit 590 140
+floor 20,360 200,360
+floor 460,140 625,140 trap=541:seen
+pad 1 160 360
+pad 1 506 136
+enemy 7 471 146 right 1 1
+enemy 7 545 146 right 1 1
+enemy 8 98 357 right 10 25
+enemy 7 167 366 right 1 1
+enemy 7 37 366 right 1 1
+enemy 7 597 146 right 1 1

@@ -1,0 +1,38 @@
+quagmire3-level 1
+name Mansion
+background 25
+tiles 9
+start 49 366
+exit 581 358
+floor 20,400 300,400
+floor 11,365 631,365 trap=601
+floor 88,310 108,310
+floor 102,279 542,279
+floor 101,197 541,197 trap=401:seen
+floor 78,110 558,110 trap=481:seen
+floor 78,110 158,50 478,50 558,110
+floor 533,300 553,300
+item invincible 627 358.5
+item fuel 376 192.5
+ladder 152 279 365
+ladder 284 197 279
+ladder 325 110 365
+ladder 481 279 365
+wall 310 281 367 pillar
+wall 94 112 312 pillar
+wall 309 119 279 pillar
+wall 354 120 365 pillar
+wall 539 112 300 pillar
+sign 538 365 1 dont be greedy
+lock 145 200 1 5 1,2,3,4,5 wall 1
+enemy 3 110 252 right 1 52
+enemy 9 233 274 right 2 0
+enemy 1 106 187 right 1 23
+enemy 14 162 7 right 5 5
+enemy 8 476 194 right 10 25
+enemy 8 398 276 right 10 25
+enemy 14 547 64 right 5 5
+enemy 8 477 362 right 10 25
+enemy 5 627 67 left 2 5
+enemy 4 180 318 right 110 0
+enemy 4 -11 3 left 650 2

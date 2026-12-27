@@ -1,0 +1,24 @@
+quagmire3-level 1
+name Portal Maze
+background 43
+tiles 4
+start 40 375
+exit 383 101
+floor 20,380 200,380
+floor 440,376 620,376
+floor 20,250 200,250
+floor 440,250 620,250
+floor 230,100 410,100
+pad 1 170 382
+pad 1 471 377
+pad 2 590 376
+pad 2 50 250
+pad 3 170 250
+pad 3 470 250
+pad 4 590 250
+pad 4 260 100
+pad 5 110 250
+pad 5 320 330
+enemy 7 497 256 right 1 1
+enemy 7 277 106 right 1 1
+enemy 1 541 366 right 1 9

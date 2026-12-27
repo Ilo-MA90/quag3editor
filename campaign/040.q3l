@@ -1,0 +1,24 @@
+quagmire3-level 1
+name Juggling
+background 51
+tiles 2
+start 59 75
+exit 58 357
+floor 30,86 600,106
+floor 30,150 600,160
+floor 40,260 260,270
+floor 260,270 590,260
+floor 211,350 331,340
+floor 33,388 143,388
+floor 337,360 367,330
+floor 468,321 508,321
+floor 140,481 220,481
+ladder 501 102.8 158.4
+ladder 81 151.1 262.3
+ladder 290 268.8 342.7
+wall 444 144 201 pillar
+enemy 2 539 82 left 1 50
+enemy 2 545 238 left 1 50
+enemy 2 453 298 left 1 50
+enemy 9 211 345 right 2 0
+enemy 2 25 127 right 1 50

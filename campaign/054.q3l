@@ -1,0 +1,31 @@
+quagmire3-level 1
+name Mined
+background 29
+tiles 7
+start 45 370
+exit 50 130
+floor 20,370 90,370
+floor 120,370 170,370
+floor 200,360 250,360
+floor 280,360 330,360
+floor 360,350 410,350
+floor 440,350 490,350
+floor 555,320 620,320
+floor 515,335 535,335
+ladder 575 200 320
+floor 560,200 620,200
+floor 500,190 520,190
+floor 440,180 460,180
+floor 380,170 400,170
+floor 320,160 340,160
+floor 260,150 280,150
+floor 200,140 220,140
+floor 20,130 150,130
+enemy 9 120 365 right 2 0
+enemy 9 280 355 right 2 0
+enemy 9 440 345 right 2 0
+enemy 8 445 177 right 10 25
+enemy 8 265 147 right 40 25
+enemy 8 325 157 right 25 25
+enemy 12 590 288 left 3 3
+item ammo5 570 317

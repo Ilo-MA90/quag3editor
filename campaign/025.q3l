@@ -1,0 +1,19 @@
+quagmire3-level 1
+name Who Let The Dogs Out?
+background 58
+tiles 1
+start 51 375
+exit 326 32
+floor 23,377 623,377
+floor 237,146 417,146 trap=351 trap=281
+floor 90,320 140,320
+item life 250 139
+item fullhealth 130 313
+ladder 384 146 377
+ladder 105 320 377
+enemy 22 515 362 left 1 2
+enemy 22 481 362 left 1 2
+enemy 22 447 362 left 1 2
+enemy 22 415 362 left 1 2
+enemy 22 547 362 left 1 2
+enemy 22 577 362 left 1 2

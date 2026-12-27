@@ -1,0 +1,15 @@
+quagmire3-level 1
+name Old Guard
+background 50
+tiles 3
+start 314 371
+exit 330 133
+floor 294,375 374,375
+floor 216,89 416,89
+floor 326,273 416,273
+floor 215,190 355,190
+item life 370 368
+ladder 341 273 375
+ladder 391 89 273
+ladder 225 89 190
+enemy 14 287 147 right 10 5

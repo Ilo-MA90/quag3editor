@@ -1,0 +1,12 @@
+quagmire3-level 1
+name Gatekeeper
+background 34
+tiles 10
+start 225 376
+exit 418 71
+floor 20,400 300,400
+floor 389,101 449,101
+floor 202,378 332,378
+lift 343 233 updown narrow 1 93 379
+enemy 32 306 334 left 1 0 q:Who goes there?|A friend|A foe
+enemy 7 437 107 right 1 1

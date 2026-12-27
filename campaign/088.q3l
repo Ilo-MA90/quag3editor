@@ -1,0 +1,20 @@
+quagmire3-level 1
+name Gas Leak
+background 21
+tiles 19
+start 60 390
+exit 600 110
+floor 20,390 620,390
+floor 20,290 360,290
+floor 240,200 560,200
+floor 440,110 620,110
+ladder 340 290 390
+ladder 260 200 290
+ladder 460 110 200
+wall 620 40 110 pillar
+enemy 17 616 33 right 1 1
+enemy 24 0 30 right 1 0
+enemy 1 400 190 right 1 20
+item fuel 150 385.5
+item ammo5 200 387
+item points 100 283

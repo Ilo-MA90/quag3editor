@@ -1,0 +1,19 @@
+quagmire3-level 1
+name Step Lively
+background 47
+tiles 1
+start 60 370
+exit 190 200
+floor 20,370 90,370
+floor 125,370 270,370
+floor 310,370 420,370
+floor 560,370 625,370
+floor 148,200 398,200 trap=280:seen
+item life 614 363
+item points 595 363
+item ammo5 577 367
+ladder 370 200 370
+lift 424 370 across narrow 1 412 568
+enemy 22 230 355 left 1 2
+enemy 7 328 206 right 1 1
+enemy 3 198 173 right 1 8

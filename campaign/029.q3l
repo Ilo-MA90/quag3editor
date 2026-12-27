@@ -1,0 +1,18 @@
+quagmire3-level 1
+name Crag Hopping
+background 57
+tiles 9
+start 66 76
+exit 587.5 380
+floor 29,102 99,102
+floor 555,380 620,380
+floor 200,240 206,243 222,240
+floor 50,360 62,369 78,371 84,369 90,370
+floor 330,340 336,339 342,341 347,345 351,340
+floor 500,60 504,65 510,67 516,67 522,65 528,62 532,57 530,60
+floor 480,300 490,310 502,304 500,300
+item fullhealth 503 57
+item fullhealth 610 373
+item fullhealth 210 235
+pad 1 81 315.7
+pad 1 527 61.7

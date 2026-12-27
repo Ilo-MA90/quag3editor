@@ -1,0 +1,20 @@
+quagmire3-level 1
+name Hopscotch
+background 66
+tiles 17
+start 60 370
+exit 600 370
+floor 20,370 140,370
+floor 186,370 300,370
+floor 346,370 460,370
+floor 506,370 620,370
+enemy 15 220 338 left 6 -6
+enemy 15 380 338 left 6 -6
+enemy 15 540 338 left 6 -6
+item ammo5 100 367
+item ammo5 260 367
+enemy 24 0 30 right 1 0
+enemy 6 260 361 right 30 3
+wheel 483 290 86 3 25 narrow 90
+floor 566,236 620,236
+item life 595 233

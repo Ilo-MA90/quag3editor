@@ -1,0 +1,13 @@
+quagmire3-level 1
+name Drink Me
+background 58
+tiles 1
+start 290 245
+exit 604 459
+floor 269,255 389,255
+floor 570,480 640,480
+floor 470,480 630,480
+item life 604 473
+pad 1 370 255
+pad 1 -28 10
+sign 326 255 1 for the eagle eyed

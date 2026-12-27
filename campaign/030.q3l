@@ -1,0 +1,20 @@
+quagmire3-level 1
+name Red Twin
+background 57
+tiles 9
+start 61 360
+exit 600 369
+floor 30,370 110,370
+floor 549,369 619,369
+floor 270,370 390,370
+floor 307,246 627,246 trap=461:seen
+floor 579,285 619,285
+ladder 591 246 285
+lift 456 371 across narrow -1 396 547
+lift 174 372 across narrow 1 114 265
+lift 268 299 updown narrow 1 239 365
+sign 91 374 1 study their movement
+lock 359 370 1 2 1,2 lift 3
+enemy 30 592 325 left 0 0
+enemy 7 327 252 right 1 1
+enemy 9 321 365 right 2 0

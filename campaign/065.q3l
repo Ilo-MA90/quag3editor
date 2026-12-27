@@ -1,0 +1,16 @@
+quagmire3-level 1
+name The Riddler
+background 34
+tiles 10
+start 60 370
+exit 600 120
+floor 20,370 620,370
+floor 20,240 620,240
+floor 380,120 620,120
+ladder 580 240 370
+ladder 400 120 240
+enemy 32 300 326 left 2 0 q:Which way does the red twin move?|The same way as you|Backwards|Upside down
+enemy 32 520 76 left 3 0 q:What stops the blue hunter?|Rocks|Teleporters|Zappers and mines
+enemy 7 200 246 right 1 1
+item ammo5 120 367
+enemy 3 200 213 right 1 8

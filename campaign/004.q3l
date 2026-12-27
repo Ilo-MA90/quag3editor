@@ -1,0 +1,15 @@
+quagmire3-level 1
+name Once Bitten
+background 48
+tiles 5
+start 60 370
+exit 590 150
+floor 20,370 240,370
+floor 180,260 470,260
+floor 350,150 620,150 trap=510:seen trap=391:seen
+item life 370 143
+ladder 200 260 370
+ladder 440 150 260
+enemy 1 252 250 right 1 27
+enemy 7 425 156 right 1 1
+enemy 7 184 266 right 1 1

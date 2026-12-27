@@ -1,0 +1,10 @@
+quagmire3-level 1
+name Golden Fist
+background 25
+tiles 9
+start 60 380
+exit 600 380
+floor 20,380 620,380
+wall 560 -40 380 pillar targets
+item ammo5 140 377
+enemy 33 420 340 left 0 0

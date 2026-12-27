@@ -1,0 +1,18 @@
+quagmire3-level 1
+name Bombs Away
+background 21
+tiles 19
+start 60 370
+exit 480 250
+floor 20,370 620,370
+floor 140,250 500,250
+ladder 160 250 370
+enemy 24 0 30 right 1 0
+enemy 8 300 367 right 20 25
+enemy 8 420 367 right 40 25
+item ammo5 600 367
+enemy 7 400 256 right 1 1
+enemy 21 560 0 right 1 4
+wall 450 -40 250 pillar targets
+enemy 34 140 100 right 0 0
+enemy 34 410 80 right 0 0

@@ -1,0 +1,18 @@
+quagmire3-level 1
+name Last Light
+background 27
+tiles 13
+start 60 370
+exit 600 130
+floor 20,370 620,370
+floor 20,250 620,250
+floor 20,130 620,130
+ladder 600 250 370
+ladder 20 130 250
+enemy 4 250 323 right 150 3
+enemy 4 300 203 right 150 3
+enemy 31 300 86 left 8 6
+enemy 32 480 86 left 3 0 q:How do you leave a level?|Fall off the edge|Lose all your lives|Through the exit
+item ammo5 150 367
+item ammo5 450 247
+enemy 28 600 300 left 0 0

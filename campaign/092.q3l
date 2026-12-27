@@ -1,0 +1,13 @@
+quagmire3-level 1
+name Big Wheel
+background 25
+tiles 9
+start 50 300
+exit 592 170
+floor 20,300 110,300
+floor 545,170 620,170
+floor 445,160 480,160
+wheel 215 250 85 3 40 narrow 0
+wheel 410 235 85 3 -50 narrow 180
+item points 462 157
+enemy 3 320 120 right 1 8

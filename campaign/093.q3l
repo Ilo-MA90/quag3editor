@@ -1,0 +1,31 @@
+quagmire3-level 1
+name Hall of Fame
+background 25
+tiles 9
+start 40 370
+exit 600 80
+floor 20,370 120,370
+floor 160,365 180,365
+floor 220,355 240,355
+floor 280,345 300,345
+floor 340,345 460,345
+floor 500,335 520,335
+floor 560,325 620,325
+enemy 15 400 313 left 6 -6
+ladder 595 225 325
+floor 480,225 620,225
+floor 420,215 440,215
+floor 360,205 380,205
+floor 300,205 320,205
+floor 240,195 260,195
+floor 20,185 200,185
+enemy 12 100 153 right 3 3
+ladder 30 90 185
+floor 20,90 180,90
+floor 220,85 240,85
+floor 280,80 300,80
+floor 340,80 620,80
+enemy 5 0 140 right 2 5
+enemy 16 584 18 right 2 10
+item ammo5 440 342
+item ammo5 600 222

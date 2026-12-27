@@ -1,0 +1,24 @@
+quagmire3-level 1
+name Two Way Street
+background 23
+tiles 8
+start 40 370
+exit 230 130
+floor 20,370 200,370
+floor 240,360 260,360
+floor 300,350 320,350
+floor 360,360 380,360
+floor 420,370 620,370
+ladder 560 250 370
+floor 300,250 620,250
+floor 240,245 260,245
+floor 180,240 200,240
+floor 120,235 140,235
+floor 20,230 80,230
+ladder 30 130 230
+floor 20,130 260,130
+enemy 1 120 360 right 1 20
+enemy 22 400 235 left 1 2
+enemy 22 200 115 right 1 2
+enemy 21 160 0 right 1 4
+item ammo5 600 367

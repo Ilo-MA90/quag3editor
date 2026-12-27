@@ -1,0 +1,25 @@
+quagmire3-level 1
+name Hum Along
+background 13
+tiles 9
+start 50 370
+exit 50 230
+floor 20,370 100,370
+floor 140,360 160,360
+floor 200,360 220,360
+floor 260,350 280,350
+floor 320,350 340,350
+floor 380,340 400,340
+floor 440,340 460,340
+floor 500,330 520,330
+floor 560,330 620,330
+floor 120,240 620,240
+ladder 595 240 330
+floor 20,230 80,230
+enemy 10 210 246 right 3 0
+enemy 10 330 246 right 4 0
+enemy 10 450 246 right 2 0
+enemy 27 400 220 left 0 0
+enemy 3 300 213 left 1 6
+item points 270 347
+item ammo5 610 327

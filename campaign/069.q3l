@@ -1,0 +1,27 @@
+quagmire3-level 1
+name Who Goes There?
+background 64
+tiles 12
+start 40 370
+exit 600 120
+floor 20,370 140,370
+floor 180,360 200,360
+floor 240,350 260,350
+floor 300,340 320,340
+floor 360,330 380,330
+floor 420,330 620,330
+enemy 20 500 236 left 5 0
+ladder 590 230 330
+floor 400,230 620,230
+floor 340,220 360,220
+floor 280,210 300,210
+floor 220,200 240,200
+floor 100,190 180,190
+ladder 110 130 190
+floor 100,130 260,130
+floor 300,120 620,120
+enemy 32 420 76 left 2 0 q:What beats the red twin?|A rock|A zapper|A mine
+wall 280 10 60 pillar
+enemy 20 260 30 left 5 0
+enemy 21 330 0 right 1 4
+item ammo5 600 327

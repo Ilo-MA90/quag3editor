@@ -1,0 +1,18 @@
+quagmire3-level 1
+name Lancer Hall
+background 19
+tiles 11
+start 60 380
+exit 600 140
+floor 20,380 620,380
+floor 20,260 620,260 trap=300:seen
+floor 20,140 620,140
+ladder 600 260 380
+ladder 30 140 260
+enemy 14 300 337 left 5 5
+enemy 14 400 217 left 5 5
+enemy 14 200 217 left 5 5
+enemy 5 300 40 right 3 5
+item ammo5 150 377
+item ammo5 500 257
+enemy 19 300 102 left 1 1

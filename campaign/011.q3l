@@ -1,0 +1,12 @@
+quagmire3-level 1
+name Jungle Gym
+background 50
+tiles 3
+start 50 300
+exit 595 310
+floor 20,310 230,310
+floor 550,310 620,310
+item ammo5 86 307
+bar 148 558 255
+enemy 7 557 316 right 1 1
+enemy 7 577 316 right 1 1

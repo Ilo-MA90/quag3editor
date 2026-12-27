@@ -1,0 +1,26 @@
+quagmire3-level 1
+name Icicle Alley
+background 12
+tiles 9
+start 50 370
+exit 595 330
+floor 20,370 100,370
+floor 140,360 160,360
+floor 200,360 220,360
+floor 260,350 280,350
+floor 320,350 340,350
+floor 380,340 400,340
+floor 440,340 460,340
+floor 500,330 520,330
+floor 560,330 620,330
+wall 540 230 330 pillar targets
+enemy 34 300 230 right 0 0
+enemy 34 470 210 right 0 0
+enemy 21 150 0 right 1 3
+enemy 21 210 0 right 1 4
+enemy 21 270 0 right 1 5
+enemy 21 330 0 right 1 3
+enemy 21 390 0 right 1 4
+enemy 21 450 0 right 1 5
+enemy 28 590 130 left 0 0
+item ammo3 80 367

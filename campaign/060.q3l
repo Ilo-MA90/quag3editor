@@ -1,0 +1,13 @@
+quagmire3-level 1
+name Firing Range
+background 23
+tiles 8
+start 120 380
+exit 36 380
+floor 20,380 215,380
+wall 60 -40 380 pillar targets
+wall 207 336 380 rail
+item ammo5 175 377
+enemy 34 198 160 right 0 0
+enemy 34 370 320 right 0 0
+enemy 34 430 380 right 0 0

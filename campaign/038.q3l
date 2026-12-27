@@ -1,0 +1,14 @@
+quagmire3-level 1
+name Cannon Fodder
+background 51
+tiles 2
+start 60 370
+exit 600 250
+floor 20,370 620,370
+floor 440,250 620,250
+ladder 460 250 370
+enemy 2 560 347 left 1 60
+item ammo5 200 367
+enemy 27 560 230 left 0 0
+enemy 11 600 218 left 1 1
+enemy 7 520 256 right 1 1

@@ -1,0 +1,9 @@
+quagmire3-level 1
+name Instinct
+background 57
+tiles 9
+start 60 380
+exit 580 400
+floor 20,400 330,400
+floor 380,400 620,400
+enemy 1 371 390 right 1 30

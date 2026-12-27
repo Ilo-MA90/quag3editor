@@ -1,0 +1,24 @@
+quagmire3-level 1
+name Lock & Key
+background 47
+tiles 1
+start 55 279
+exit 569 378
+floor 20,100 170,100
+floor 347,100 557,100
+floor 20,330 300,330
+floor 330,380 630,380
+floor 415,244 635,244
+item key 526 93.5
+item ammo5 100 97
+item fullhealth 350 373
+ladder 131 100 330
+lift 244 100 across narrow 1 184 335
+lift 575 164 updown narrow 1 104 230
+lift 377 308 updown narrow 1 248 374
+wall 604 250 380 pillar
+wall 524 250 380 pillar locked
+enemy 1 466 370 left 1 19
+enemy 3 361 73 right 1 23
+enemy 7 47 106 right 1 1
+enemy 8 228 327 right 10 25

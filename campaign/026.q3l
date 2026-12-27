@@ -1,0 +1,14 @@
+quagmire3-level 1
+name First Flight
+background 57
+tiles 9
+start 60 380
+exit 590 140
+floor 20,380 300,380
+floor 420,140 620,140
+floor 20,230 110,230
+item fuel 150 375.5
+item fuel 190 375.5
+item points 70 223
+sign 95 380 1 Your rotor! [rotor] brings it out and puts it away. Hold [up] to fly. It runs on gas.
+enemy 1 446 130 right 1 21

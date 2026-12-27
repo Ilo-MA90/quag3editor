@@ -1,0 +1,16 @@
+quagmire3-level 1
+name Haunted Lifts
+background 64
+tiles 12
+start 60 380
+exit 600 170
+floor 20,380 180,380
+floor 246,280 400,280
+floor 466,170 620,170
+lift 182 380 updown wide -1 280 386
+lift 402 280 updown wide -1 170 286
+enemy 32 500 126 left 1 0 q:Where does the exit take you?|The next level|Back to the start|Nowhere
+enemy 3 320 253 left 1 6
+item ammo5 100 377
+enemy 28 560 260 left 0 0
+item ammo5 330 277

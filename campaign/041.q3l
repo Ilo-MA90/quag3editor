@@ -1,0 +1,18 @@
+quagmire3-level 1
+name Hill Battery
+background 20
+tiles 13
+start 60 380
+exit 600 300
+floor 20,380 525,380
+floor 200,300 320,300
+floor 500,300 625,300
+ladder 212 300 380
+ladder 512 300 380
+enemy 2 250 277 right 1 70
+enemy 2 0 357 right 1 90
+item ammo5 430 377
+item points 600 293
+item points 215 293
+enemy 27 600 280 left 0 0
+enemy 7 260 306 right 1 1

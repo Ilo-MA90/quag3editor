@@ -1,0 +1,16 @@
+quagmire3-level 1
+name Lock Step
+background 29
+tiles 7
+start 160 370
+exit 500 370
+floor 20,370 620,370
+floor 20,220 620,220
+wall 320 220 370 pillar
+lock 420 220 2 2 1,2 wall 1
+ladder 40 220 370
+ladder 580 220 370
+enemy 30 450 176 left 0 0
+enemy 4 200 173 right 100 3
+item ammo5 100 367
+sign 95 220 1 Your press counts first

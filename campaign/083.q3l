@@ -1,0 +1,22 @@
+quagmire3-level 1
+name Castle Keep
+background 12
+tiles 9
+start 600 380
+exit 500 80
+floor 20,380 620,380
+floor 100,280 620,280
+floor 20,180 520,180 trap=300:seen
+floor 100,80 620,80
+ladder 120 280 380
+ladder 500 180 280
+ladder 120 80 180
+enemy 19 400 342 left 1 1
+enemy 14 560 237 left 5 5
+enemy 19 300 142 right 1 1
+enemy 14 580 37 left 5 5
+item ammo5 300 377
+item ammo5 300 177
+enemy 2 30 157 right 1 90
+wall 450 -40 80 pillar locked
+item key 605 273

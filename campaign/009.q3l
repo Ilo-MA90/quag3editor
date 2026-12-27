@@ -1,0 +1,18 @@
+quagmire3-level 1
+name Rock and Roll
+background 47
+tiles 1
+start 60 360
+exit 60 140
+floor 20,360 620,360
+floor 30,250 520,250
+floor 20,140 240,140
+floor 530,90 590,90
+item ammo5 420 357
+ladder 480 250 360
+ladder 150 140 250
+enemy 3 250 333 left 1 16
+enemy 3 300 223 right 1 14
+enemy 1 180 130 right 1 7
+enemy 2 530 67 left 1 50
+enemy 2 45 227 right 1 50

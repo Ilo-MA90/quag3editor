@@ -1,0 +1,10 @@
+quagmire3-level 1
+name Merry-go-round
+background 48
+tiles 5
+start 65 108
+exit 580 117
+floor 34,243 184,243
+floor 471,243 601,243
+item life 534 236
+wheel 331 246 80 4 20 narrow 0

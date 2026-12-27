@@ -1,0 +1,12 @@
+quagmire3-level 1
+name You again...
+background 20
+tiles 13
+start 76 102
+exit 570 90
+floor 40,106 590,106 600,106
+floor 54,190 584,190
+ladder 104 106 190
+ladder 522 106 190
+enemy 30 562 62 left 20 125
+enemy 4 166.5 143 right 295 3

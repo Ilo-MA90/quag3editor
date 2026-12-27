@@ -1,0 +1,19 @@
+quagmire3-level 1
+name 9 3/4
+background 58
+tiles 1
+start 40 340
+exit 595 120
+floor 560,120 630,120
+floor 20,380 110,380 180,300 280,300 350,230 450,230 510,180 620,180
+floor 430,300 610,300
+floor 387,118 447,118
+pad 1 570 300
+pad 1 417 113
+lift 485 121 across narrow 1 455 546
+sign 596 180 1 jump clip through angled floors
+enemy 8 218 297 right 10 25
+enemy 8 388 227 right 10 25
+enemy 8 548 177 right 10 25
+enemy 7 577 126 right 1 1
+enemy 7 387 236 right 1 1

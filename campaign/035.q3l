@@ -1,0 +1,8 @@
+quagmire3-level 1
+name The High Ground
+background 54
+tiles 13
+start 73 77
+exit 575 349
+floor 43,110 113,110 543,380 613,380
+enemy 30 565 336 left 0 0

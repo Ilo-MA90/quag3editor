@@ -1,0 +1,19 @@
+quagmire3-level 1
+name Focus
+background 51
+tiles 2
+start 60 390
+exit 160 110
+floor 20,390 140,390
+floor 500,390 620,390
+floor 480,250 620,250
+floor 20,250 140,250
+floor 20,110 200,110
+item ammo5 560 387
+ladder 580 250 390
+ladder 40 110 250
+lift 149 390 across narrow 3 149 485
+lift 420 250 across narrow -3 152 468
+enemy 7 540 256 right 1 1
+enemy 15 126 78 left 6 -6
+enemy 3 520 223 left 1 6

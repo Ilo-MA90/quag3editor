@@ -1,0 +1,14 @@
+quagmire3-level 1
+name Perfect Timing
+background 50
+tiles 3
+start 35.5 56
+exit 576.5 235
+floor 23,104 123,104
+floor 543,236 608,236
+floor 30,162 150,162
+item fullhealth 598 229
+ladder 65 104 162
+lift 407 235 across wide 1 347 529
+bar 116 376 104
+sign 96 104 1 ...press action to hang...

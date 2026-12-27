@@ -1,0 +1,12 @@
+quagmire3-level 1
+name Footsteps
+background 29
+tiles 7
+start 300 370
+exit 60 230
+floor 20,370 620,370
+floor 20,230 260,230
+ladder 220 230 370
+enemy 31 590 326 left 15 10
+item points 100 223
+enemy 7 150 236 right 1 1

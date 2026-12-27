@@ -1,0 +1,24 @@
+quagmire3-level 1
+name Pest Control
+background 19
+tiles 11
+start 52 90
+exit 580 98
+floor 558,98 628,98
+floor 30,100 140,100 560,370 630,370 trap=321
+item ammo5 110 97
+ladder 604 98 370
+enemy 7 567 104 right 1 1
+enemy 7 587 104 right 1 1
+enemy 7 577 376 right 1 1
+enemy 7 127 106 right 1 1
+enemy 7 187 136 right 1 1
+enemy 7 227 161 right 1 1
+enemy 7 387 267 right 1 1
+enemy 7 447 308 right 1 1
+enemy 7 517 349 right 1 1
+enemy 7 607 376 right 1 1
+enemy 7 577 104 right 1 1
+enemy 7 597 104 right 1 1
+enemy 7 587 376 right 1 1
+enemy 7 597 376 right 1 1

@@ -1,0 +1,32 @@
+quagmire3-level 1
+name Seance
+background 66
+tiles 17
+start 40 370
+exit 600 90
+floor 20,370 100,370
+floor 140,360 160,360
+floor 200,350 220,350
+floor 260,340 280,340
+floor 320,330 340,330
+floor 380,320 400,320
+floor 440,310 460,310
+floor 500,300 620,300
+ladder 590 200 300
+floor 520,200 620,200
+floor 460,190 480,190
+floor 400,180 420,180
+floor 340,170 360,170
+floor 280,160 300,160
+floor 160,150 240,150
+ladder 170 90 150
+floor 160,90 260,90
+floor 300,90 340,90
+floor 380,90 420,90
+floor 460,90 620,90
+enemy 28 320 230 right 0 0
+enemy 5 0 250 right 2 5
+enemy 6 210 365 right 40 1
+enemy 6 560 295 right 30 1
+item ammo5 600 297
+item fullhealth 200 147

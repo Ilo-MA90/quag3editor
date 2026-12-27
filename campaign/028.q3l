@@ -1,0 +1,19 @@
+quagmire3-level 1
+name Heavenly Bodies
+background 57
+tiles 9
+start 60 390
+exit 109 61
+floor 20,390 180,390
+floor 286,243 386,243
+floor 486,139 586,139
+floor 40,140 160,140
+floor 43,44 163,44
+item fuel 140 385.5
+item ammo5 526 136
+item key 560 132.5
+item fuel 330 238.5
+wall 60 50 140 pillar
+wall 140 50 140 pillar locked
+enemy 7 526 145 right 1 1
+enemy 28 318 100 right 0 0

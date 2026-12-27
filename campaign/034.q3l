@@ -1,0 +1,19 @@
+quagmire3-level 1
+name Rising Damp
+background 54
+tiles 13
+acid 470 200 4 8
+start 60 390
+exit 590 120
+floor 20,390 620,390
+floor 300,300 620,300 trap=441
+floor 20,210 400,210
+floor 240,120 620,120
+item points 150 203
+ladder 560 300 390
+ladder 320 210 300
+ladder 260 120 210
+enemy 7 420 126 right 1 1
+enemy 28 88 53 right 0 0
+enemy 7 177 216 right 1 1
+enemy 26 480 80 left 0 0

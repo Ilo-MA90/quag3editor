@@ -1,0 +1,24 @@
+quagmire3-level 1
+name Bodyguard
+background 12
+tiles 9
+start 40 370
+exit 600 130
+floor 20,370 240,370
+floor 280,360 300,360
+floor 340,350 360,350
+floor 400,350 620,350
+wall 470 250 300 pillar
+enemy 20 450 270 left 5 0
+ladder 590 250 350
+floor 300,250 620,250
+floor 240,240 260,240
+floor 180,230 200,230
+floor 20,220 140,220
+ladder 30 130 220
+floor 20,130 300,130
+floor 340,130 620,130
+enemy 23 450 220 left 2 5
+enemy 23 450 100 left 2 7
+enemy 8 320 127 right 20 25
+item ammo5 600 347

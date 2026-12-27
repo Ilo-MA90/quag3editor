@@ -1,0 +1,23 @@
+quagmire3-level 1
+name Spike Pit
+background 19
+tiles 11
+start 60 380
+exit 400 140
+floor 20,380 620,380
+floor 20,260 600,260
+floor 120,140 620,140
+ladder 560 260 380
+ladder 140 140 260
+enemy 8 150 377 right 10 25
+enemy 8 230 377 right 25 25
+enemy 8 310 377 right 40 25
+enemy 8 390 377 right 55 25
+enemy 8 470 377 right 70 25
+enemy 8 220 257 right 30 25
+enemy 8 320 257 right 45 25
+enemy 8 420 257 right 60 25
+enemy 14 600 97 left 5 5
+item ammo5 600 377
+item ammo5 200 137
+enemy 23 250 110 right 2 5

@@ -1,0 +1,23 @@
+quagmire3-level 1
+name Launch Pad
+background 21
+tiles 19
+start 60 370
+exit 450 250
+floor 20,370 620,370
+floor 300,250 620,250
+floor 180,205 250,205
+floor 70,160 140,160
+ladder 320 250 370
+enemy 11 560 338 left 3 3
+enemy 11 580 218 left 2 2
+item ammo5 150 367
+item ammo5 250 367
+item fullhealth 500 363
+item scroll 340 243.5
+item points 215 198
+item life 105 153
+enemy 26 470 330 left 4 0
+enemy 26 530 330 left 10 0
+enemy 26 582 330 left 16 0
+enemy 7 400 256 right 1 1

@@ -1,0 +1,14 @@
+quagmire3-level 1
+name Greedy Twin
+background 64
+tiles 12
+start 60 370
+exit 600 250
+floor 20,370 620,370
+floor 380,250 620,250
+ladder 400 250 370
+enemy 30 320 326 left 0 0
+item poison 230 363
+item points 100 363
+item ammo5 150 367
+enemy 8 450 367 right 10 25

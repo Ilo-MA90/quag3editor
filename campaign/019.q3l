@@ -1,0 +1,19 @@
+quagmire3-level 1
+name Combination Lock
+background 43
+tiles 4
+start 60 370
+exit 520 370
+floor 20,370 400,370
+floor 450,370 620,370
+floor 20,200 620,200
+item ammo5 300 367
+pad 1 350 370
+pad 1 100 200
+ladder 580 200 370
+wall 470 100 200 pillar
+wall 425 280 370 pillar
+lock 170 200 2 2 1,2 wall 1
+enemy 3 200 343 left 1 8
+enemy 7 300 206 right 1 1
+enemy 1 540 360 left 1 13

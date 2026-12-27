@@ -1,0 +1,16 @@
+quagmire3-level 1
+name Hall of Mirrors
+background 64
+tiles 12
+start 320 370
+exit 360 110
+floor 20,370 620,370
+floor 20,240 620,240
+floor 260,110 380,110
+ladder 40 240 370
+ladder 580 240 370
+ladder 300 110 240
+enemy 30 100 326 right 0 0
+enemy 30 520 196 left 0 0
+enemy 4 180 323 right 90 3
+enemy 4 400 193 right 90 3

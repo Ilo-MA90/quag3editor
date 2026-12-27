@@ -1,0 +1,15 @@
+quagmire3-level 1
+name Copycat Code
+background 12
+tiles 9
+start 300 370
+exit 580 370
+floor 20,370 620,370
+floor 20,240 620,240
+wall 500 240 370 pillar
+ladder 40 240 370
+lock 240 240 3 3 1,2,3 wall 1
+enemy 30 400 196 left 0 0
+enemy 4 100 193 right 100 3
+item ammo5 200 367
+enemy 21 350 0 right 1 4

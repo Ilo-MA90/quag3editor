@@ -1,0 +1,18 @@
+quagmire3-level 1
+name Shadowplay
+background 12
+tiles 9
+start 60 370
+exit 220 110
+floor 20,370 620,370
+floor 20,240 620,240
+floor 20,110 250,110
+ladder 600 240 370
+ladder 40 110 240
+enemy 23 300 340 left 2 7
+enemy 23 300 210 right 2 5
+item ammo5 150 367
+item ammo5 450 237
+enemy 26 410 330 left 8 0
+enemy 26 250 200 right 0 0
+enemy 7 450 246 right 1 1

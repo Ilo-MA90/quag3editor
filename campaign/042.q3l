@@ -1,0 +1,12 @@
+quagmire3-level 1
+name Haunted Circus
+background 20
+tiles 13
+start 40 266
+exit 598.5 111
+floor 22,297 52,297
+floor 580,120 615,120
+lift 475 122 across narrow 2 425 556
+wheel 179 301 80 4 20 narrow 0
+wheel 309 153 80 4 40 narrow 0
+enemy 28 528 22 right 0 0

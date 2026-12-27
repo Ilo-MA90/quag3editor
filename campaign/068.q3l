@@ -1,0 +1,17 @@
+quagmire3-level 1
+name Skeleton Key
+background 64
+tiles 12
+start 60 380
+exit 600 380
+floor 20,380 620,380
+floor 240,260 520,260
+floor 60,150 300,150
+ladder 260 260 380
+ladder 280 150 260
+wall 540 -40 380 pillar locked
+item key 100 143
+item ammo5 480 377
+enemy 3 400 233 right 1 8
+enemy 7 380 266 right 1 1
+enemy 27 180 130 right 0 0

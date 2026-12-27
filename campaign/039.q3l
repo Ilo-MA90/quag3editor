@@ -1,0 +1,15 @@
+quagmire3-level 1
+name Mobility Plus
+background 51
+tiles 2
+start 60 370
+exit 600 100
+floor 20,370 110,370
+floor 155,327 235,327
+floor 581,215 621,215
+floor 437,259 517,259
+floor 283,287 363,287
+item scroll 90 363.5
+enemy 26 190 287 left 0 0
+enemy 26 320 247 left 0 0
+enemy 26 490 219 left 0 0

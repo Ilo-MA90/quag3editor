@@ -1,0 +1,20 @@
+quagmire3-level 1
+name New Guard
+background 50
+tiles 3
+start 60 380
+exit 590 110
+floor 20,380 620,380
+floor 120,290 520,290
+floor 20,200 400,200 trap=90:seen
+floor 486,110 620,110
+item ammo5 600 377
+item fullhealth 58 193
+ladder 480 290 380
+ladder 140 200 290
+lift 414 200 updown wide -1 110 206
+enemy 9 400 285 right 1 0
+enemy 26 558 340 left 0 0
+enemy 26 200 250 right 0 0
+enemy 26 540 70 left 0 0
+enemy 26 360 160 left 0 0

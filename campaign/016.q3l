@@ -1,0 +1,13 @@
+quagmire3-level 1
+name Postman's Run
+background 43
+tiles 4
+start 40 320
+exit 572 329
+floor 20,350 600,350
+floor 69,231 129,231
+item fullhealth 590 343
+enemy 22 481 335 right 1 2
+enemy 10 91 237 right 3 0
+enemy 4 248 303 right 105 1
+enemy 22 448 335 right 1 2
