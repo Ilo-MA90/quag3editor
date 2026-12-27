@@ -187,7 +187,8 @@ static bool landed(const Level& L, Sammy& s) {
                 got = true; s.plat = (int)i; s.pk = PK_LIFT;
                 s.r.b = d.r.t; s.r.t = (short)(s.r.b - 44);
                 s.onLift = true; applyKind(s);                           // (the flags then follow 'kind', as in Sammy)
-                if (d.horiz) { s.r.l += d.speed; s.r.r += d.speed; } else { s.r.t += d.speed; s.r.b += d.speed; }
+                if (d.wheel >= 0) { s.r.l += d.cdx; s.r.r += d.cdx; s.r.t += d.cdy; s.r.b += d.cdy; }
+                else if (d.horiz) { s.r.l += d.speed; s.r.r += d.speed; } else { s.r.t += d.speed; s.r.b += d.speed; }
             }
         }
     }
@@ -295,6 +296,7 @@ static int rollStep(Sammy& s) {                                  // Sammy's 4 px
 
 // Quagmire 3: the point in Sammy's arc that matches leaving the floor at its angle and speed (7 = level: dy 0)
 static bool gMomentum = false;                                   // (set each tick from the settings)
+static int gPickReach = 2;                                        // (Params::pickReach, for keyExtra)
 static int launchJt(const Level& L, const Sammy& s) {
     if (!gMomentum) return 7;                                    // momentum off: every jump starts as in Sammy
     float uy = slopeAt(L, s), tn = uy / std::sqrt(std::max(0.05f, 1 - uy * uy));
@@ -391,7 +393,9 @@ static int aimGroup(int band) { return band <= 3 ? 1 : band <= 7 ? 2 : band <= 1
 static void states(const Level& L, Sammy& s, const Params& P) {
     if ((s.st == 1 || s.st == 55) && s.sub == 2) s.sounds.push_back(398);   // the teleporter's beam (CODE 6 $41F8 -> CODE 3 $D0E)
     if (s.onLift) if (const LiftRT* d = liftOf(s)) {             // riding a lift: across, he moves with it; up and down,
-        if (d->horiz) { s.r.l += d->speed; s.r.r += d->speed; }  // his feet go 1 px into its top (not with the rotor up)
+        if (d->wheel >= 0) { s.r.l += d->cdx; s.r.r += d->cdx;     // (a carousel's: carried across with it, and up and down)
+            if (!s.rotor) { int h = s.r.b - s.r.t; s.r.b = (short)(d->r.t + 1); s.r.t = (short)(s.r.b - h); } }
+        else if (d->horiz) { s.r.l += d->speed; s.r.r += d->speed; }  // his feet go 1 px into its top (not with the rotor up)
         else if (!s.rotor) { int h = s.r.b - s.r.t; s.r.b = (short)(d->r.t + 1); s.r.t = (short)(s.r.b - h); }
     }
     if (s.st == 0 && s.ammo > 0) { s.st = 12; s.sub = 1; }       // CODE 2 $7A28: standing with rocks, Sammy raises his arm
@@ -523,9 +527,8 @@ static void states(const Level& L, Sammy& s, const Params& P) {
         }
         if (s.sub == 50) {                                        // gone: off to where it leads
             s.teleportNow = true;
-            // "All right!" (450) as he leaves the level by the exit. (Sammy said it at any teleporter, as each one took
-            // him to a new screen; Quagmire 3's teleporters in a level are quiet.)
-            if (L.hasExit() && s.termIdx == 0) s.sounds.push_back(450);
+            // (Sammy says "All right!" (450) here, as each teleporter took him to a new screen. Quagmire 3 leaves it
+            // out: its teleporters in a level are quiet, and so is the exit)
         }
         break;
     case 32: {                                                    // (Quagmire 3) the blue hunter pulls itself together:
@@ -690,6 +693,9 @@ static void states(const Level& L, Sammy& s, const Params& P) {
         if (s.sub == 7) {
             s.sub = 1; s.st = 13;
             s.throwNow = true; s.thrown = newRock(s);            // CODE 2 $755E: the rock leaves his hand
+            if (s.shotPower != 0) {                              // (Quagmire 3, as in the Quagmire ports) shot power, at the moment it leaves
+                float f = 1.0f + 0.35f * std::max(-1.0f, std::min(1.0f, s.shotPower));
+                s.thrown.dx = (int)std::lround(s.thrown.dx * f); s.thrown.dy = (int)std::lround(s.thrown.dy * f); }
             if (s.ammo <= 1) s.st = 15;                          // (the rock is counted off when it is thrown)
         }
         break;
@@ -768,8 +774,11 @@ static void rotorTick(Sammy& s) {
         else if (s.rsub == 10) { s.runfold = false; s.rsub = 0; }
     }
 }
-static void keyExtra(Sammy& s) {                                  // CODE 2 $7126 (the "extra" key, Q)
+// (Quagmire 3) mode 0: Sammy's Q, all of it; 1: the Switch's X, all but the rotor; 2: the Switch's L3, only the rotor
+static void keyExtra(Sammy& s, int mode = 0) {                    // CODE 2 $7126 (the "extra" key, Q)
     bool done = false;
+    if (mode == 2) goto rotorKey;                                // (the rotor's own button: straight to the rotor)
+    {
     QR zone = mkRect(s.r.l + 5, s.r.b - 60, s.r.r - 5, s.r.b);      // (over his head)
     // the code lock: standing in front of one of its buttons, he presses it
     if (s.lockOn && !s.rotor && s.health > 0 && s.st == 0 && s.plat == s.lockFloor && s.onPlat && s.lockT == 0) {
@@ -813,11 +822,14 @@ static void keyExtra(Sammy& s) {                                  // CODE 2 $712
     }
     // standing over an item: bend down and pick it up
     if (!done && s.st == 0) {
+        QR pz = mkRect(s.r.l - gPickReach, s.r.b - 60, s.r.r + gPickReach, s.r.b);   // (Quagmire 3: a little wider than Sammy's own)
         for (size_t i = 0; i < s.pickable.size() && !done; i++)
-            if (s.pickable[i].r > s.pickable[i].l && sect(s.pickable[i], zone)) { s.st = 45; s.sub = 1; s.pickItem = (int)i; done = true; }
+            if (s.pickable[i].r > s.pickable[i].l && sect(s.pickable[i], pz)) { s.st = 45; s.sub = 1; s.pickItem = (int)i; done = true; }
     }
+    }
+rotorKey:
     // the rotor: unfold it (with more than 6 gas), or fold it away
-    if (!done && s.st == 0) {
+    if (!done && s.st == 0 && mode != 1) {
         if (!s.runfold && s.gas > 6) { s.runfold = true; s.rotor = false; s.rsub = 1; s.rst = 2; done = true; }
         else if (s.runfold && s.rotor) { s.rst = 10; done = true; }
     }
@@ -898,13 +910,14 @@ static void statusBar(Sammy& s) {
 static void syncOld(Sammy& s);
 // one of Sammy's ticks (30 a second), in the original's order (CODE 5 $6B96)
 void sammyTick(const Level& L, Sammy& s, const Params& P, const Input& in) {
-    gMomentum = P.momentum;
+    gMomentum = P.momentum; gPickReach = P.pickReach;
+    s.shotPower = in.power;
     s.pr = s.r;                                                   // where he was last drawn
     s.throwNow = false; s.lifeLost = false; s.pickNow = false; s.teleportNow = false; s.stackJunk = false;
     if (s.boost > 0) s.boost = std::max(0, s.boost - 2);
     if (s.edgeT < 99) s.edgeT++;
-    const bool jump = in.jumpHeld || s.qJump, fire = in.fireHeld || s.qFire, extra = in.rotorHeld || s.qRotor;
-    s.qJump = s.qFire = s.qRotor = false;
+    const bool jump = in.jumpHeld || s.qJump, fire = in.fireHeld || s.qFire, extra = in.rotorHeld || s.qRotor, hat = in.hatHeld || s.qHat;
+    s.qJump = s.qFire = s.qRotor = s.qHat = false;
     // the mouse button (CODE 5 $665E -> CODE 2 $7A28): raise the arm, or throw while aiming
     if (fire && s.fireOK && s.ammo > 0) {
         if (s.st == 0) { s.st = 12; s.sub = 1; }
@@ -962,7 +975,8 @@ void sammyTick(const Level& L, Sammy& s, const Params& P, const Input& in) {
                     }
                     break;
                 case 2: keyLeftRight(s, 1); break;
-                case 3: keyExtra(s); break;
+                case 3: keyExtra(s, in.qNoRotor ? 1 : 0); break;
+                case 6: keyExtra(s, 2); break;
                 case 4:                                           // CODE 2 $6DAA
                     if (s.rotor) { s.r.t -= 1; s.r.b -= 1; s.gas -= 1; rotorCeiling(L, s); }
                     else if (s.st != 10 && s.st != 7 && s.st != 11 && climbUpCheck(L, s, true)) {
@@ -975,7 +989,7 @@ void sammyTick(const Level& L, Sammy& s, const Params& P, const Input& in) {
         }
         if (s.st == 13 && s.health > 0) {
             bool ladder = climbUpCheck(L, s, false);              // (worked out for every key, as in Sammy)
-            bool lowers = k == 0 || k == 2 || k == 3 || k == 5 || (k == 1 && !s.rotor) || (k == 4 && ladder && !s.rotor);
+            bool lowers = k == 0 || k == 2 || k == 3 || k == 5 || k == 6 || (k == 1 && !s.rotor) || (k == 4 && ladder && !s.rotor);
             if (lowers) s.st = 15;
         }
     };
@@ -983,6 +997,7 @@ void sammyTick(const Level& L, Sammy& s, const Params& P, const Input& in) {
     if (in.down) key(1);
     if (in.right) key(2);
     if (extra) key(3);
+    if (hat) key(6);                                              // (Quagmire 3: the Switch's rotor button)
     if (in.up) key(4);
     if (jump) key(5);
     s.kLeft = in.left; s.kRight = in.right; s.kDown = in.down; s.kUp = in.up;
@@ -1034,9 +1049,16 @@ static void syncOld(Sammy& s) {
 void liftTick(Sammy& s) {
     for (size_t i = 0; i < s.lifts.size(); i++) {
         LiftRT& d = s.lifts[i]; if (!d.on) continue;
-        if (d.horiz) { d.r.l += d.speed; d.r.r += d.speed; } else { d.r.t += d.speed; d.r.b += d.speed; }
-        if (d.horiz ? (d.r.r >= d.hi || d.r.l <= d.lo) : (d.r.b >= d.hi || d.r.t <= d.lo)) d.speed = -d.speed;
-        if (sect(mkRect(s.r.l + 3, s.r.b - d.speed - 2, s.r.r - 3, s.r.b + 2), d.r)) {
+        int reach = d.speed;                                       // (how far above his feet it can be, and still take him)
+        if (d.wheel >= 0) {                                        // (Quagmire 3) a carousel's platform: round its wheel, level
+            d.wAng += d.wStep; if (d.wAng > 6.2831853f) d.wAng -= 6.2831853f; else if (d.wAng < 0) d.wAng += 6.2831853f;
+            int w = d.r.r - d.r.l, cx = (int)std::lround(d.wCx + d.wR * std::cos(d.wAng)), cy = (int)std::lround(d.wCy + d.wR * std::sin(d.wAng));
+            QR n = mkRect(cx - w / 2, cy - 3, cx - w / 2 + w, cy + 3);
+            d.cdx = (short)(n.l - d.r.l); d.cdy = (short)(n.t - d.r.t); d.r = n; reach = std::abs(d.cdy);
+        }
+        else if (d.horiz) { d.r.l += d.speed; d.r.r += d.speed; } else { d.r.t += d.speed; d.r.b += d.speed; }
+        if (d.wheel < 0 && (d.horiz ? (d.r.r >= d.hi || d.r.l <= d.lo) : (d.r.b >= d.hi || d.r.t <= d.lo))) d.speed = -d.speed;
+        if (sect(mkRect(s.r.l + 3, s.r.b - reach - 2, s.r.r - 3, s.r.b + 2), d.r)) {
             s.kind = 4; applyKind(s); s.plat = (int)i; s.pk = PK_LIFT;
             if (!(s.rotor && d.horiz && s.kUp)) { int h = s.r.b - s.r.t; s.r.b = d.r.t; s.r.t = (short)(s.r.b - h); }
         }

@@ -260,7 +260,7 @@ int selftest(const std::string& dir) {
         return s; };
       Sammy a = run(false); int ta = tele; Sammy b = run(true);
       check(a.won && ta == 4, "Pad Maze: through 4 teleporters to the exit (" + std::to_string(ta) + " teleports)");
-      check(cheerExit == 1 && cheerPad == 0, "\"All right!\" only as he leaves by the exit, not at the level's own teleporters");
+      check(cheerExit == 0 && cheerPad == 0, "no \"All right!\": not at the level's own teleporters, nor at the exit (Quagmire 3)");
       check(b.lives < 3, "Pad Maze: the trap teleporter drops Sammy in the pit (loses a life)");
       { Level tr; tr.load("quagmire3-level 1\nstart 40 300\nfloor 20,300 220,300\nexit 610 100\nfloor 590,100 630,100\npad 1 140 300\npad 1 400 120\n");
         Sammy n = newSammy(tr), t = newSammy(tr); bool went = false;
@@ -373,6 +373,31 @@ int selftest(const std::string& dir) {
             if (std::fabs(m.r.b - y) > 1.5f) { if (getenv("QDBG") && off < 6) fprintf(stderr, "spear st%d box %d-%d bottom %d floorY %.1f plat %d\n", m.st, m.r.l, m.r.r, m.r.b, y, m.plat.floor); off++; } lo = std::min(lo, (int)m.r.l); hi = std::max(hi, (int)m.r.r); }
         check(off == 0 && lo < 200 && hi > 500, "spear man: walks the whole sloping floor, feet on it (" + std::to_string(lo) + "-" + std::to_string(hi) + ", " + std::to_string(off) + " off)");
     }
+
+    // (Quagmire 3) rising acid: waits, rises, kills Sammy (invincible or not) and the robots, drops back when he dies
+    {   Level a; a.load("quagmire3-level 1\nstart 100 300\nfloor 20,300 620,300\nfloor 400,140 600,140\nacid 470 150 1 30\n");
+        check(a.acid.on && a.acid.start == 470 && a.acid.stop == 150 && a.acid.delay == 1 && a.acid.speed == 30, "acid: loads");
+        { Level b; b.load(a.save()); check(b.save() == a.save(), "acid: saves and loads back"); }
+        check(!notLikeSammy(a, P).empty(), "acid: flagged as not in Sammy");
+        Sammy s = newSammy(a); int lives = s.lives, diedAt = -1, ticks = 0; float waited = s.acidY;
+        for (int f = 0; f < 2000 && diedAt < 0; f++) { Input in; int t0 = s.acidT; stepSammy(a, s, P, in); if (s.acidT != t0) ticks++;
+            if (ticks == 25) waited = s.acidY; if (s.health <= 0) diedAt = ticks; }
+        check(waited == 470, "acid: waits its delay before rising");
+        check(diedAt > 150 && diedAt < 260, "acid: rises at its speed and kills Sammy standing in its way (tick " + std::to_string(diedAt) + ")");
+        for (int f = 0; f < 600 && s.lives == lives; f++) { Input in; stepSammy(a, s, P, in); }
+        check(s.lives == lives - 1 && s.acidY == 470 && s.acidT < 30, "acid: drops back down when he loses a life");
+        Sammy v = newSammy(a); bool died = false;
+        for (int f = 0; f < 1200 && !died; f++) { Input in; v.invinc = true; v.invT = 2000; stepSammy(a, v, P, in); died = v.health <= 0; }
+        check(died, "acid: kills him even when he's invincible");
+        Level hi = a; hi.start = {500, 140}; Sammy u = newSammy(hi); bool died2 = false; float top = 9999;
+        for (int f = 0; f < 3000 && !died2; f++) { Input in; stepSammy(hi, u, P, in); died2 = u.lives < 3 || u.health <= 0; top = std::min(top, u.acidY); }
+        check(!died2 && top == 150, "acid: stops at its height, and Sammy above it is safe");
+        Level h; h.load("quagmire3-level 1\nstart 500 140\nfloor 20,300 620,300\nfloor 400,140 600,140\nenemy 31 100 256 right 0 0\nacid 470 150 1 30\n");
+        Sammy w = newSammy(h); bool gone = false;
+        for (int f = 0; f < 1500 && !gone; f++) { Input in; stepSammy(h, w, P, in); gone = w.twins.empty() || w.twins[0].twinZap; }
+        check(gone, "acid: kills the blue hunter");
+        Level n; n.load("quagmire3-level 1\nstart 100 300\nfloor 20,300 620,300\n"); Sammy z = newSammy(n);
+        check(!n.acid.on && z.acidY > 5000, "acid: off unless the level has it"); }
 
     // the white twin: Q facing him asks his question; right, he dies for the rest of the level; wrong, he shoots (one hit kills)
     {   Level rt; rt.load("quagmire3-level 1\nstart 100 300\nfloor 20,300 620,300\nenemy 32 300 256 left 2 0 q:3 apples, take 1?|3|2|1\n");

@@ -21,6 +21,9 @@ struct Params {
     float climbDrain = 0.40f; // extra speed lost per frame on a steep climb
     float boostSec = 6.0f;    // how long the boost item holds top speed
     float coyote = 0;         // frames after rolling off a ramp lip in which a jump still counts (0: none, exactly as Sammy)
+    int ammoMax = 20;         // (Quagmire 3) the most rocks Sammy can carry: Sammy's own is 20; the game itself sets 10
+    int pickReach = 2;        // (Quagmire 3) px either side of Sammy's box in which Q / X picks an item up. Sammy's own is
+                              // -5 (his box narrowed by 5 each side: he had to be all but exactly over it)
 };
 
 constexpr float kBase = 2.0f;        // Sammy's base rolling speed (px/frame), as measured in Sammy
@@ -32,6 +35,12 @@ constexpr int kFuelCan = 450;        // gas from one fuel can
 constexpr float kRotorRise = 0.5f;   // rotor climb speed (Sammy: about 15 px every half second)
 constexpr float kSammyHeight = 36;   // wheel contact to top of head
 constexpr int kLevelW = 640, kLevelH = 480;
+constexpr int kTileSets = 19;        // platform looks: Sammy's 5, then Quagmire 3's 14
+// (Quagmire 3) the sides of the play area: Sammy's own 0 and 640, unless the Switch's wide screen makes the whole 16:9
+// playable (-107 .. 747). Everything that stops at, appears at or leaves by the side of the screen goes by these.
+extern int gPlayL, gPlayR;
+inline int playR(int v) { return v + (gPlayR - kLevelW); }   // a place by Sammy's right edge, moved to the play area's
+inline int playL(int v) { return v + gPlayL; }               // a place by his left edge, likewise
 
 struct Seg { float x1, y1, x2, y2, len, tx, ty; };
 
@@ -40,6 +49,8 @@ struct Floor {
     bool goal = false;
     int style = 1;            // Sammy's platform byte +1: 1 = rocks pass through it (drawn in the set's first colour), 0 = rocks break on it
     std::vector<float> traps; // trapdoors (up to 3): the left edge x of each 18 px hole, which opens when anything touches it
+    std::vector<bool> trapSeen;   // (Quagmire 3) each trapdoor: true = it shows (a worn patch), false = hidden as in Sammy ("trap=x:seen")
+    bool seen(size_t k) const { return k < trapSeen.size() && trapSeen[k]; }
     std::vector<Seg> segs;   // rebuilt from pts by build()
     void build();
 };
@@ -47,7 +58,7 @@ struct Floor {
 // items: the boost (Quagmire 3's, with momentum on) and Sammy's own items. A Sammy item's number is its type in
 // Sammy (CODE 6 $3E54: what picking it up does); the fuel can is Sammy's 12. p is the middle of its picture.
 enum ItemType { ITEM_BOOST, ITEM_FUEL, ITEM_HEALTH, ITEM_POISON, ITEM_AMMO5, ITEM_AMMO3, ITEM_FULLHEALTH, ITEM_LIFE, ITEM_POINTS,
-                ITEM_DEADLY, ITEM_HALFSCORE, ITEM_ZEROSCORE, ITEM_INVINCIBLE, ITEM_TYPES };
+                ITEM_DEADLY, ITEM_HALFSCORE, ITEM_ZEROSCORE, ITEM_INVINCIBLE, ITEM_SCROLL, ITEM_KEY, ITEM_TYPES };   // (the key: Quagmire 3's own)
 struct Item { int type = ITEM_BOOST; Vec2 p; };
 int sammyItemNo(int type);                  // Sammy's number for an item type (1-13), 0 for the boost
 const char* itemLabel(int type);            // for the editor
@@ -63,25 +74,37 @@ struct Ladder { float x = 0, yTop = 0, yBot = 0; int top = -1, bot = -1; };
 // edge reaches hi, an up-and-down one when its top reaches lo or its bottom reaches hi. speed: px per tick (+ = right/down)
 struct Lift { float x = 0, y = 0; bool horiz = true, wide = false; int speed = 1, lo = 0, hi = 0; };
 constexpr int kMaxLifts = 5;                           // Sammy has room for 5 lifts in a level
-struct LiftRT { QR r, p, home; int speed = 1, lo = 0, hi = 0, fixed = 0; bool horiz = true, wide = false, on = true; };   // a lift while playing (p: where it was last drawn)
+struct LiftRT { QR r, p, home; int speed = 1, lo = 0, hi = 0, fixed = 0; bool horiz = true, wide = false, on = true;   // a lift while playing (p: where it was last drawn)
+    int wheel = -1; float wAng = 0, wStep = 0, wCx = 0, wCy = 0, wR = 0; short cdx = 0, cdy = 0; };   // (a carousel's platform: its wheel, angle, turn a tick, middle, radius; this tick's move)
+// (Quagmire 3) a carousel: a wheel turning about (x, y) with 'arms' spokes, a lift's platform at the end of each, which
+// stays level as it goes round (and carries Sammy as a lift does). speed: degrees a second, + clockwise; start: the
+// first arm's angle (degrees, 0 = to the right). The hub and spokes are only drawn: nothing collides with them.
+struct Wheel { float x = 320, y = 240; int radius = 80, arms = 4, speed = 30, start = 0; bool wide = false; };
+constexpr int kMaxWheelArms = 8;
+void wheelArm(const Wheel& w, int k, float angDeg, QR& box);   // where arm k's platform is when the wheel is turned to angDeg
 LiftRT liftStart(const Lift& d);
 QR lockButton(const struct Lock& k, int i);           // where a lock button is (11 x 12, 14 px apart, 64 px above the floor)
 QR liftBox(const Lift& d);                             // where a lift is at the start
 // a wall, as in Sammy: an upright post 8 px wide (x .. x+8) from top to bottom. Sammy can't pass it (he is pushed out
 // sideways), lands on its top, and hits his head on its bottom. style 1: a pillar, rocks break on it; 0: a rail, they pass
-struct Wall { float x = 0, top = 0, bot = 0; int style = 1; };
+struct Wall { float x = 0, top = 0, bot = 0; int style = 1; int lock = 0; };   // (Quagmire 3) lock 1: locked (a key opens it); 2: a target gate (opens when every target is lit and any gold ninja is down)
 constexpr int kMaxWalls = 8;                           // Sammy: 10 wall slots, the last two are the screen's sides
-struct WallRT { short x = 0, top = 0, bot = 0; bool on = true, style = true; };
+struct WallRT { short x = 0, top = 0, bot = 0; bool on = true, style = true; char lock = 0; };
 // a bar, as in Sammy: a rail Sammy hangs from (he grabs it jumping with his arm up, Q), from l to r at height y
 struct Bar { float l = 0, r = 0, y = 0; };
 constexpr int kMaxBars = 6;
 // a sign: Q next to it shows its message (Sammy's info terminals); it hangs 44 px above the floor at y
-struct Sign { float x = 0, y = 0; int type = 1; std::string text; };
+struct Sign { float x = 0, y = 0; int type = 1; std::string text;
+    bool isReset() const { return text == "[reset]"; } };   // (Quagmire 3) a sign whose text is [reset]: the item reset button
 constexpr int kMaxSigns = 5;
 // the code lock (Sammy has at most one a level): a row of coloured buttons over a floor. Pressing them (Q) in the right
 // order - a code of 'len' presses, each one of the first 'kinds' buttons, drawn at random each time the level starts -
 // opens the target: a lift that appears, or a wall that goes away
 struct Lock { bool on = false; float x = 0, y = 0; std::vector<int> colours{1, 2}; int len = 3, kinds = 2; int liftT = -1, wallT = -1; };
+
+// (Quagmire 3) rising acid: after 'delay' seconds it rises from 'start' (its surface's y) at 'speed' px a second,
+// until its surface reaches 'stop'. Touching it kills Sammy (invincible or not) and the red and blue robots.
+struct Acid { bool on = false; float start = 470, stop = 120; int delay = 3, speed = 12; };
 
 struct Level {
     std::string name = "Untitled";
@@ -97,8 +120,11 @@ struct Level {
     std::vector<Wall> walls;
     std::vector<Bar> bars;
     std::vector<Sign> signs;
+    std::vector<Wheel> wheels;              // (Quagmire 3) carousels
     Lock lock;
-    int tiles = 1;                          // Sammy's platform style (tile set 1-5)
+    bool survival = false;                  // (Ninja El) the survival arena: the ninja throughout, waves of enemies, no exit
+    Acid acid;                              // (Quagmire 3) rising acid (off unless the level has it)
+    int tiles = 1;                          // the platform style: Sammy's tile sets 1-5, then Quagmire 3's 6-12 (tools/make_tile_sets.py)
     void build();                           // floors' segments; each ladder finds its two floors
     std::string save() const;
     bool load(const std::string& text, std::string* err = nullptr);
@@ -120,6 +146,9 @@ int ladderBotY(const Level& L, const Ladder& d);
 struct Input {
     bool left = false, right = false, up = false, down = false, jumpPressed = false, rotorPressed = false;
     bool firePressed = false; int aim = 9;
+    float power = 0;
+    bool hatHeld = false, hatPressed = false;   // (Quagmire 3, the Switch's L3) the rotor's own button: unfold / fold, nothing else
+    bool qNoRotor = false;                     // (the Switch) Q (X) does everything but the rotor, which has its own button             // (Quagmire 3, the Switch's right stick across) -1..1: a rock thrown now goes up to 35% slower..faster
     bool jumpHeld = false, fireHeld = false, rotorHeld = false;   // held down now (Sammy polls the keys every tick)   // aim band 1..17 as in Sammy: 9 = level, 1 = straight up, 17 = straight down
 };
 constexpr int kAimBands = 17, kAimLevel = 9, kMaxShots = 5;   // Sammy: 5 rocks in the air at once
@@ -176,8 +205,9 @@ struct Sammy {
     bool dieFlag = false, lifeLost = false, pickNow = false, kJump = false, kJumpPrev = false, fireOK = true; int pickItem = -1;
     std::vector<QR> pickable;              // items he could pick up (the level's, then dropped ones), set by the world each tick   // -$180F: he must die when next standing; a life was lost this tick; item being picked up
     int jumpJt = 1, plat = -1, jt = 0, lastDy = 0, edgeT = 99, aim = 9, prevAimGroup = 0;
+    float shotPower = 0;                 // (Quagmire 3) Input::power, as it is this tick
     float mult = 1, fracX = 0;             // Quagmire 3's speed (a multiple of Sammy's 4 px a tick)
-    bool kUp = false, kLeft = false, kRight = false, kDown = false, qJump = false, qFire = false, qRotor = false;
+    bool kUp = false, kLeft = false, kRight = false, kDown = false, qJump = false, qFire = false, qRotor = false, qHat = false;
     bool stackJunk = false;                // the roll's buffered jump call leaves part of an address where the bar edge check answers
     Shot thrown{};                         // the rock as it left his hand (before anything moves him later in the tick)
     bool runfold = false, throwNow = false; int rsub = 0, rst = 0;   // rotor unfolding / folding, blade picture
@@ -210,16 +240,38 @@ struct Sammy {
     // signNow is kQuizBase + his enemy's index (the game waits), then sets quizFor and quizPick (the answer, 1-4)
     std::vector<QR> ghosts; std::vector<int> ghostIdx, ghostFloor;   // (in the player's Sammy: the white twins to talk to)
     int quizFor = -1, quizPick = 0;
+    float acidY = 9999; int acidT = 0;     // (Quagmire 3) the rising acid's surface, and ticks since it was reset
     int quizHold = 0, quizShoot = 0;       // (player) his keys do nothing while a white twin shoots; (white twin) throwing
     bool huntNoThrow = false;              // (self-test only, set on the player's Sammy: hunters don't throw)
     int huntDelay = 0, flashT = 0, hesitate = 0, wobble = 0; unsigned huntRng = 12345;
     std::shared_ptr<struct HuntMap> hmap;  // the hunter's map of the level (built once, shared by copies)
     std::shared_ptr<struct HuntBrain> brain;   // what it is doing (its route, a move it has committed to...)
+    // (Quagmire 3) the ninja scroll: for 30 s he is the ninja, run by ninjaTick (world.cpp) in place of
+    // Sammy's own movement. nx: his middle, ny: his feet; nState: 0 on his feet, 1 crouching to spring, 2 in the air,
+    // 4 landing, 5 taunting; nStrike: ticks into a kick or chop (0: none)
+    int nPuffT = 0, nPuffX = 0, nPuffY = 0;
+    // (Ninja El) the survival arena: the wave, ticks before it starts, enemies still to come in it, ticks to the next,
+    // ticks he can't be hurt (as he comes back), and the puffs where enemies appear
+    int wave = 0, waveT = 0, spawnLeft = 0, spawnT = 0, safeT = 0;
+    struct Puff { int x, y, t; }; std::vector<Puff> puffs;
+    // (Quagmire 3, for the wide screen) rocks that have left Sammy's 640 x 480 at the side fly on as pictures only, out past
+    // the edges of the 16:9 screen: they hit nothing and use no rock slot, so play is still exactly Sammy's
+    struct GhostRock { QR r; int dx, dy, age; }; std::vector<GhostRock> ghostRocks;
+    std::vector<int> foeBorn;                // (Ninja El) the tick each enemy came in
+    int slowT = 0; float slowCarry = 0;
+    int keys = 0; bool gateOpen = false;     // (Quagmire 3) keys he carries; the target gates have opened
+    // (Quagmire 3, as in Sammy) the start teleporter takes him back a level: allowed (not on level 1 or a checkpoint
+    // level: the app says), and taken (he went in it: like `won`, but back)
+    bool backOK = false, wentBack = false;      // (Quagmire 3) a zombie's touch: ticks he stays slowed (steps and jumps half as far)   // a puff of smoke as he changes (frames left, where)
+    int ninjaT = 0, nState = 0, nT = 0, nFrame = 0, nLift = -1, nStrike = 0, nBlows = 0, nStep = 0, nHealth = 0, nFloor = -1;
+    float nx = 0, ny = 0, nvx = 0, nvy = 0; bool nGround = false, nUpWas = false; QR nLiftR{}; std::vector<char> nHit;
 };
 enum { PK_FLOOR, PK_LIFT, PK_WALL, PK_BAR, PK_LADDER };
 constexpr int kTwinType = 30;              // Quagmire 3's own enemy: the red twin (not in Sammy)
 constexpr int kHunterType = 31;            // Quagmire 3's own enemy: the blue hunter (not in Sammy)
 constexpr int kGhostType = 32;             // Quagmire 3's own enemy: the white twin, who asks a question (not in Sammy)
+constexpr int kGoldNinjaType = 33;         // Quagmire 3's own enemy: the gold ninja, a boss
+constexpr int kTargetType = 34;            // Quagmire 3's own: a target to hit with a rock (the target gates open when all are)
 constexpr int kQuizBase = 1000;            // signNow at or past this: a white twin's question (kQuizBase + his enemy's index)
 inline bool robotType(int t) { return t == kTwinType || t == kHunterType || t == kGhostType; }
 void huntMapInfo(const struct Sammy& t, int& nodes, int& moves);   // the blue hunter's map: places to stand, moves between them
