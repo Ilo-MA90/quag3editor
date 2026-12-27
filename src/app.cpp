@@ -1,11 +1,13 @@
 // Quagmire 3 - level editor and play-test, in one window.
 // Edit mode: draw floors, place Sammy's start, the exit teleporter, items and teleporter pairs. P plays the level, Esc comes back.
 #define SDL_MAIN_HANDLED
+#include "softblur.h"
 #include "gfx.h"
 #include "look.h"
 #include "original.h"
 #include "sound.h"
 #include "world.h"
+#include <cstring>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -29,19 +31,33 @@ static const Col C_BG = rgb(0x121419), C_PANEL = rgb(0x1a1d25), C_LINE = rgb(0x2
     C_PAD = rgb(0xb07cf0), C_SEL = rgb(0xffffff), C_RED = rgb(0xe0574a);
 
 // ---------------- files ----------------
-static std::string readFile(const fs::path& p) { std::ifstream f(p, std::ios::binary); std::stringstream ss; ss << f.rdbuf(); return ss.str(); }
+#ifdef NINJA_EL
+#include "ninja_levels.inc"          // (Ninja El: its one level, the arena)
+#define GAME_NAME "Ninja El"
+#else
+#include "campaign_levels.inc"
+#define GAME_NAME "Quagmire 3"
+#endif
+// (a path "campaign:NNN" is one of the game's own levels, inside the program)
+static std::string readFile(const fs::path& p) {
+    const std::string n = p.string();
+    if (n.rfind("campaign:", 0) == 0) { for (int i = 0; i < kCampaignCount; i++) if (n.compare(9, std::string::npos, kCampaign[i].name) == 0) return kCampaign[i].text; return ""; }
+    std::ifstream f(p, std::ios::binary); std::stringstream ss; ss << f.rdbuf(); return ss.str(); }
 static bool writeFile(const fs::path& p, const std::string& s) { std::ofstream f(p, std::ios::binary); f << s; return (bool)f; }
 
 static fs::path homeDir() {
     if (const char* h = std::getenv("Q3_HOME")) return h;                    // tests: use another folder
 #ifdef __SWITCH__
+#ifdef NINJA_EL
+    return "sdmc:/switch/NinjaEl";
+#endif
     return "sdmc:/switch/Quagmire3";                                        // Switch: on the SD card
 #endif
     const char* home = std::getenv("HOME");
 #ifdef _WIN32
     if (!home) home = std::getenv("USERPROFILE");
 #endif
-    return fs::path(home ? home : ".") / "Documents" / "Quagmire 3";
+    return fs::path(home ? home : ".") / "Documents" / GAME_NAME;
 }
 static fs::path bundledLevels() {
 #ifdef __SWITCH__
@@ -53,13 +69,16 @@ static fs::path bundledLevels() {
     return p;
 }
 
-// ---------------- the app ----------------
-enum Tool { T_SELECT, T_FLOOR, T_START, T_GOAL, T_LADDER, T_LIFT, T_WALL, T_BAR, T_TRAP, T_SIGN, T_LOCK, T_BOOST, T_FUEL, T_PAD, T_ENEMY, T_ERASE, T_COUNT };
-static const char* kToolName[T_COUNT] = {"Select / move", "Floor", "Start", "Exit", "Ladder", "Lift", "Wall", "Bar", "Trapdoor", "Sign", "Code lock", "Boost item", "Items", "Teleporters", "Enemies", "Erase"};
-static const char* kToolKey[T_COUNT] = {"V", "F", "S", "O", "D", "I", "W", "A", "J", "Q", "C", "B", "U", "T", "N", "E"};
-static const SDL_Keycode kToolSym[T_COUNT] = {SDLK_v, SDLK_f, SDLK_s, SDLK_o, SDLK_d, SDLK_i, SDLK_w, SDLK_a, SDLK_j, SDLK_q, SDLK_c, SDLK_b, SDLK_u, SDLK_t, SDLK_n, SDLK_e};
+#include "title_anim.h"
+#include "intro_art.inc"
 
-struct Sel { enum K { NONE, START, FLOOR, POINT, ITEM, PAD, ENEMY, EXIT, LADDER, LIFT, WALL, BAR, SIGN, LOCK } k = NONE; int i = -1, p = -1; };
+// ---------------- the app ----------------
+enum Tool { T_SELECT, T_FLOOR, T_START, T_GOAL, T_LADDER, T_LIFT, T_WALL, T_BAR, T_TRAP, T_SIGN, T_LOCK, T_BOOST, T_FUEL, T_PAD, T_ENEMY, T_WHEEL, T_ERASE, T_COUNT };
+static const char* kToolName[T_COUNT] = {"Select / move", "Floor", "Start", "Exit", "Ladder", "Lift", "Wall", "Bar", "Trapdoor", "Sign", "Code lock", "Boost item", "Items", "Teleporters", "Enemies", "Carousel", "Erase"};
+static const char* kToolKey[T_COUNT] = {"V", "F", "S", "O", "D", "I", "W", "A", "J", "Q", "C", "B", "U", "T", "N", "", "E"};
+static const SDL_Keycode kToolSym[T_COUNT] = {SDLK_v, SDLK_f, SDLK_s, SDLK_o, SDLK_d, SDLK_i, SDLK_w, SDLK_a, SDLK_j, SDLK_q, SDLK_c, SDLK_b, SDLK_u, SDLK_t, SDLK_n, -1, SDLK_e};
+
+struct Sel { enum K { NONE, START, FLOOR, POINT, ITEM, PAD, ENEMY, EXIT, LADDER, LIFT, WALL, BAR, SIGN, LOCK, ACID, WHEEL } k = NONE; int i = -1, p = -1; };
 
 struct Button { SDL_FRect rc; int id; };
 
@@ -78,14 +97,14 @@ struct App {
     int enemyType = 3;                                     // enemy the Enemies tool places
     int itemType = ITEM_HEALTH;                            // item the Items tool places
     static constexpr int kItemPalette[] = {ITEM_HEALTH, ITEM_FULLHEALTH, ITEM_LIFE, ITEM_POINTS, ITEM_POISON, ITEM_DEADLY, ITEM_HALFSCORE,
-                                           ITEM_ZEROSCORE, ITEM_AMMO5, ITEM_AMMO3, ITEM_FUEL, ITEM_INVINCIBLE};
-    static constexpr int kItemPaletteN = 12;
+                                           ITEM_ZEROSCORE, ITEM_AMMO5, ITEM_AMMO3, ITEM_FUEL, ITEM_INVINCIBLE, ITEM_SCROLL, ITEM_KEY};
+    static constexpr int kItemPaletteN = 13;
     Uint32 lastClickT = 0; float lastClickX = -99, lastClickY = -99;
     bool renaming = false; std::string nameEdit; int signEdit = -1;   // signEdit: the sign whose message is being typed
     int quizEdit = -1, quizStep = 0; std::vector<std::string> quizDraft;   // a white twin's question being typed: which one, which part
     // play
-    bool playing = false; Sammy sam; Input held; bool jumpQ = false, rotorQ = false, fireQ = false; int deadT = 0, playFrames = 0;
-    float padAim = kAimLevel; bool padAiming = false; float padStickY = 0; bool trigHeld = false;   // controller aim (right stick), stays where it is left
+    bool playing = false; Sammy sam; Input held; bool jumpQ = false, rotorQ = false, fireQ = false, hatQ = false; int deadT = 0, playFrames = 0;
+    float padAim = kAimLevel; bool padAiming = false; float padStickY = 0, padStickX = 0; bool trigHeld = false;   // controller aim (right stick), stays where it is left
     SDL_Cursor* crossCursor = nullptr; SDL_Cursor* arrowCursor = nullptr;
     std::vector<Vec2> lastTrail; std::string lastResult;
     SDL_GameController* pad = nullptr;
@@ -140,6 +159,7 @@ struct App {
         P = Params();
         if (fs::exists(paramsPath)) { std::string t = readFile(paramsPath); ::loadParams(t, P); if (t.find("settings v2") == std::string::npos) writeFile(paramsPath, saveParams(P)); }
         else writeFile(paramsPath, saveParams(P));
+        P.ammoMax = 10;                                         // (Quagmire 3: at most 10 rocks, so they're worth saving)
     }
     bool openLevel(int i) {
         if (files.empty()) return false;
@@ -228,6 +248,9 @@ struct App {
             if (w.x >= b.l - 3 && w.x <= b.r + 3 && w.y >= b.t - 5 && w.y <= b.b + 5) consider({Sel::LIFT, (int)i, -1}, std::fabs(w.y - (b.t + 3)), r + 9); }
         for (size_t i = 0; i < L.walls.size(); i++) { const Wall& d = L.walls[i];
             if (w.y >= d.top - 3 && w.y <= d.bot + 3) consider({Sel::WALL, (int)i, -1}, std::fabs(w.x - (d.x + 4)), r + 5); }
+        for (size_t i = 0; i < L.wheels.size(); i++) {                 // (a carousel: by its hub, or one of its platforms)
+            const Wheel& c = L.wheels[i]; consider({Sel::WHEEL, (int)i, -1}, std::hypot(w.x - c.x, w.y - c.y), r + 9);
+            for (int k = 0; k < c.arms; k++) { QR b; wheelArm(c, k, (float)c.start, b); if (w.x >= b.l - 3 && w.x <= b.r + 3 && w.y >= b.t - 5 && w.y <= b.b + 5) consider({Sel::WHEEL, (int)i, -1}, std::fabs(w.y - (b.t + 3)), r + 9); } }
         for (size_t i = 0; i < L.bars.size(); i++) { const Bar& b = L.bars[i];
             if (w.x >= b.l - 3 && w.x <= b.r + 3) consider({Sel::BAR, (int)i, -1}, std::fabs(w.y - (b.y + 1)), r + 4); }
         for (size_t i = 0; i < L.signs.size(); i++) consider({Sel::SIGN, (int)i, -1}, std::hypot(w.x - (L.signs[i].x + 4), w.y - (L.signs[i].y - 40)), r + 8);
@@ -236,6 +259,7 @@ struct App {
         for (size_t i = 0; i < L.pads.size(); i++) consider({Sel::PAD, (int)i, -1}, std::hypot(w.x - L.pads[i].p.x, w.y - (L.pads[i].p.y - 3)), r + 8);
         for (size_t i = 0; i < L.enemies.size(); i++) { QR b = enemyBox(L.enemies[i]);
             if (w.x >= b.l - 3 && w.x <= b.r + 3 && w.y >= b.t - 3 && w.y <= b.b + 3) consider({Sel::ENEMY, (int)i, -1}, std::hypot(w.x - (b.l + b.r) / 2.0f, w.y - (b.t + b.b) / 2.0f) * 0.5f, 999); }
+        if (L.acid.on) { consider({Sel::ACID, 0, 0}, std::fabs(w.y - L.acid.start), r + 4); consider({Sel::ACID, 0, 1}, std::fabs(w.y - L.acid.stop), r + 4); }
         if (best.k != Sel::NONE) return best;
         for (size_t i = 0; i < L.floors.size(); i++) for (size_t p = 0; p < L.floors[i].pts.size(); p++)
             consider({Sel::POINT, (int)i, (int)p}, std::hypot(w.x - L.floors[i].pts[p].x, w.y - L.floors[i].pts[p].y), r * 0.9f);
@@ -307,8 +331,10 @@ struct App {
         autosave(); loadParams(); L.build();
         Vec2 at = L.start;
         if (fromMouse && inField(mx, my)) at = toWorld(mx, my);
-        sam = newSammy(L, at); playing = true; deadT = 0; playFrames = 0; held = Input(); jumpQ = rotorQ = fireQ = false; padAiming = false; signKey = 0; signClick = false; signPad = 255; quizSel = 0; quizRows.clear();
+        sam = newSammy(L, at); playing = true; deadT = 0; playFrames = 0; held = Input(); jumpQ = rotorQ = fireQ = hatQ = false; padHatHeld = false; padAiming = false; signKey = 0; signClick = false; signPad = 255; quizSel = 0; quizRows.clear();
         if (switchUI) { padAiming = true; padAim = (float)sam.aim; nxLogical = 0; }   // (no pointer: the right stick aims, from Sammy's own start)
+        sam.backOK = !L.survival && cur > 0 && cur % 5 != 0 && cur < (int)files.size();   // (back a level by the start teleporter, as in Sammy: not
+                                                                                      //  from level 1 or a checkpoint level, 6, 11 ...)
         if (crossCursor) SDL_SetCursor(crossCursor);
     }
     void stopPlay() {
@@ -320,7 +346,7 @@ struct App {
         else snprintf(b, sizeof b, "Stopped after %.2f s", playFrames / 60.0);
         lastResult = b;
     }
-    bool padJumpHeld = false, padRotorHeld = false, padFireHeld = false; int wonT = 0;
+    bool padJumpHeld = false, padRotorHeld = false, padFireHeld = false, padHatHeld = false; int wonT = 0;
     SDL_Keycode signKey = 0; bool signClick = false; Uint8 signPad = 255;                   // the key / click that closed a sign's message, until let go
     // (Quagmire 3) a white twin's question: the answer picked so far, and where the answers are drawn (for the mouse)
     int quizSel = 0; std::vector<SDL_FRect> quizRows;
@@ -331,32 +357,59 @@ struct App {
         int n = quizCount(); sam.quizFor = sam.signNow - kQuizBase; sam.quizPick = n > 0 ? std::max(0, std::min(n - 1, quizSel)) + 1 : 1;
         sam.signNow = -1; quizSel = 0; quizRows.clear();
     }
+    void nxNextLevel() {                                            // on to the next level (or back one), keeping score, lives and the rest
+        Sammy carry = sam; const bool back = sam.wentBack;
+        autosave(); openLevel(back ? cur - 1 : cur + 1); startPlay(false);
+        if (back && L.hasExit()) { placeSammy(L, sam, L.exit); sam.pr = sam.r; }   // (back: he beams in under that level's exit, fresh: its items all back)
+        sam.score = carry.score; sam.shownScore = carry.score; sam.lives = carry.lives; sam.health = carry.health; sam.gas = carry.gas; sam.ammo = carry.ammo;
+        setStatus("Level " + std::to_string(cur + 1) + ": " + L.name);
+        if (!back) nxReached(cur + 1);
+    }
     void stepPlay() {
-        Input in = held; in.jumpPressed = jumpQ; in.rotorPressed = rotorQ; in.firePressed = fireQ; jumpQ = rotorQ = fireQ = false;
+        Input in = held; in.jumpPressed = jumpQ; in.rotorPressed = rotorQ; in.firePressed = fireQ; in.hatPressed = hatQ; jumpQ = rotorQ = fireQ = hatQ = false;
+        in.hatHeld = padHatHeld; in.qNoRotor = switchUI;            // (the Switch: the rotor is on L3 alone)
         in.aim = aimNow();
+        {   // shot power (as in the Quagmire ports): the right stick across, towards the way Sammy faces = up to 35% further,
+            // away = up to 35% shorter; it counts at the moment the rock leaves his hand, and springs back to normal
+            float ax = std::fabs(padStickX);
+            in.power = ax > 0.3f ? (padStickX > 0 ? 1.f : -1.f) * (sam.face == 1 ? 1.f : -1.f) * std::min(1.f, (ax - 0.3f) / 0.5f) : 0.f; }
         {   // what is held down right now (Sammy polls his keys every tick)
             const Uint8* ks = SDL_GetKeyboardState(nullptr);
             in.jumpHeld = held.jumpHeld || (ks[SDL_SCANCODE_SPACE] && signKey != SDLK_SPACE) || padJumpHeld;
             in.rotorHeld = held.rotorHeld || (ks[SDL_SCANCODE_Q] && signKey != SDLK_q) || padRotorHeld;
             in.fireHeld = ((SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_LMASK) != 0 && !signClick) || padFireHeld || trigHeld;
         }
+        if (switchUI && transPhase == 1) {                              // blurring the level left: then the next loads, unseen
+            nxBlurStep();
+            if (++transT >= kBlurT) { wonT = 0; nxNextLevel(); transPhase = 2; transT = 0; }
+            return;
+        }
+        if (switchUI && transPhase == 2 && ++transT >= kFadeT) transPhase = 0;
         if (switchUI && (paused || menuOpen)) return;
-        if (switchUI && sam.dead) { if (++goT > 200) nxGoToLevels(); return; }
+#ifdef NINJA_EL
+        if (switchUI && sam.dead && goT == 0) { newHi = sam.score > hiScore; if (newHi) { hiScore = sam.score; nxSaveHi(); } }   // (the game is over: a new best?)
+#endif
+        if (switchUI && sam.dead) { if (++goT > 200) { if (campaign) nxToTitle(); else nxGoToLevels(); } return; }
         if (sam.dead) { if (++deadT > 50) { Vec2 st = L.start; lastTrail = sam.trail; sam = newSammy(L, st); deadT = 0; playFrames = 0; } return; }
         if (sam.won) {                                          // through the exit teleporter: on to the next level file
             if (++wonT < 40) return;
+            const bool more = sam.wentBack ? cur > 0 : cur + 1 < (int)files.size();
+            if (switchUI && transPhase == 0 && more && nxSnapshot()) { transPhase = 1; transT = 0; wonT = 40; return; }   // (blur first: below)
+            if (transPhase == 1) return;
             wonT = 0;
-            if (cur + 1 < (int)files.size()) {
-                Sammy carry = sam;
-                autosave(); openLevel(cur + 1); startPlay(false);
-                sam.score = carry.score; sam.shownScore = carry.score; sam.lives = carry.lives; sam.health = carry.health; sam.gas = carry.gas; sam.ammo = carry.ammo;
-                setStatus("Level " + std::to_string(cur + 1) + ": " + L.name);
-            } else { stopPlay(); setStatus("That was the last level - well done"); if (switchUI) fadeA = 255; }
+            if (more) {
+                nxNextLevel();
+            } else { stopPlay(); setStatus("That was the last level - well done"); if (switchUI) { fadeA = 255; if (campaign) { nxMode = 2; endT = 0; } } }
             return;
         }
         if (sam.signNow >= 0) return;                                   // a sign's message is up: the game waits (as in Sammy)
         stepSammy(L, sam, P, in); playFrames++;
         for (int id : sam.sounds) Sound::play(id);
+        {   // (Quagmire 3) the angel's singing: as loud, and as echoing, as the nearest singing angel is near
+            float nearest = 1e9f; const float sx = (sam.r.l + sam.r.r) / 2.0f, sy = (sam.r.t + sam.r.b) / 2.0f;
+            for (const Foe& f : sam.foes) if (f.type == 28 && f.st == 20) nearest = std::min(nearest, std::hypot(f.w30 - sx, f.w32 - sy));
+            Sound::angelVoice(nearest > 1e8f ? 0.0f : 1.0f - (nearest - 30) / 290.0f);
+        }
     }
 
     // ---------- input ----------
@@ -381,8 +434,10 @@ struct App {
         else if (sel.k == Sel::WALL) { L.walls.erase(L.walls.begin() + sel.i);
             if (L.lock.wallT == sel.i) L.lock.wallT = -1; else if (L.lock.wallT > sel.i) L.lock.wallT--; }
         else if (sel.k == Sel::BAR) L.bars.erase(L.bars.begin() + sel.i);
+        else if (sel.k == Sel::WHEEL) L.wheels.erase(L.wheels.begin() + sel.i);
         else if (sel.k == Sel::SIGN) L.signs.erase(L.signs.begin() + sel.i);
         else if (sel.k == Sel::LOCK) L.lock = Lock();
+        else if (sel.k == Sel::ACID) L.acid.on = false;
         else if (sel.k == Sel::PAD) { int pr = L.pads[sel.i].pair; L.pads.erase(std::remove_if(L.pads.begin(), L.pads.end(), [&](const Pad& p) { return p.pair == pr; }), L.pads.end()); }
         else { undo.pop_back(); return; }                                // the start can't be deleted
         sel = Sel(); changed();
@@ -446,8 +501,12 @@ struct App {
         else if (sel.k == Sel::ENEMY) { L.enemies[sel.i].x += dx; L.enemies[sel.i].y += dy; }
         else if (sel.k == Sel::WALL) { Wall& d = L.walls[sel.i]; d.x += dx; d.top += dy; d.bot += dy; }
         else if (sel.k == Sel::BAR) { Bar& b = L.bars[sel.i]; b.l += dx; b.r += dx; b.y += dy; }
+        else if (sel.k == Sel::WHEEL) { L.wheels[sel.i].x += dx; L.wheels[sel.i].y += dy; }
         else if (sel.k == Sel::SIGN) { L.signs[sel.i].x += dx; L.signs[sel.i].y += dy; }
         else if (sel.k == Sel::LOCK) { L.lock.x += dx; L.lock.y += dy; }
+        else if (sel.k == Sel::ACID) {                                  // its lines move up and down (it stops above where it starts)
+            if (sel.p == 0) L.acid.start = std::max(L.acid.stop + 10, std::min((float)kLevelH + 20, L.acid.start + dy));
+            else L.acid.stop = std::max(0.0f, std::min(L.acid.start - 10, L.acid.stop + dy)); }
     }
 
     void mouseDown(int button, bool dbl) {
@@ -506,6 +565,12 @@ struct App {
             setStatus("Lift placed: X makes it go up and down, W wide, 9 / 0 speed, - / = how far it goes");
             break;
         }
+        case T_WHEEL: {                                               // (Quagmire 3) a carousel turning about the click
+            pushUndo(); Wheel c; c.x = std::round(ws.x); c.y = std::round(ws.y);
+            L.wheels.push_back(c); changed(); sel = {Sel::WHEEL, (int)L.wheels.size() - 1, -1};
+            setStatus("Carousel placed: 9 / 0 speed (and direction), - / = size, Shift - / = arms, Z wide platforms, X turns it the other way");
+            break;
+        }
         case T_WALL: {                                                // from the click down to the floor below (or 100 px)
             if ((int)L.walls.size() >= kMaxWalls) { setStatus("Sammy has room for 8 walls in a level"); break; }
             float y; pushUndo(); Wall d; d.x = std::round(ws.x - 4); d.top = std::round(ws.y);
@@ -527,9 +592,13 @@ struct App {
             if (fi < 0 || best > 12) { setStatus("Click on a floor to put a trapdoor in it"); break; }
             pushUndo(); auto& tr = L.floors[fi].traps; float x = std::round(ws.x - 9);
             auto it = std::find_if(tr.begin(), tr.end(), [&](float v) { return w.x >= v - 6 && w.x <= v + 24; });
-            if (it != tr.end()) { tr.erase(it); setStatus("Trapdoor taken away"); }
+            auto& seen = L.floors[fi].trapSeen; seen.resize(tr.size(), false);
+            if (it != tr.end() && (SDL_GetModState() & KMOD_SHIFT)) {          // Shift-click: hidden <-> shows (a worn patch)
+                size_t k = (size_t)(it - tr.begin()); seen[k] = !seen[k];
+                setStatus(seen[k] ? "Trapdoor shows: a darker worn patch with two rivets gives it away" : "Trapdoor hidden, as in Sammy"); }
+            else if (it != tr.end()) { seen.erase(seen.begin() + (it - tr.begin())); tr.erase(it); setStatus("Trapdoor taken away"); }
             else if (tr.size() >= 3) { undo.pop_back(); setStatus("Sammy has room for 3 trapdoors in a floor"); break; }
-            else { tr.push_back(x); setStatus("Trapdoor: it drops open when anything rolls onto it"); }
+            else { tr.push_back(x); seen.push_back(false); setStatus("Trapdoor (hidden): it drops open when anything rolls onto it. Shift-click it to let it show"); }
             changed(); break;
         }
         case T_SIGN: {
@@ -608,7 +677,7 @@ struct App {
         }
     }
 
-    enum { B_ITEM0 = 400, B_ENEMY0 = 300, B_TOOL0 = 100, B_PLAY = 1, B_SAVE, B_NEW, B_PREV, B_NEXT, B_RENAME, B_UNDO, B_REDO, B_SNAP, B_SMOOTH, B_HELP, B_FOLDER, B_BG, B_TILES };
+    enum { B_ITEM0 = 400, B_ENEMY0 = 300, B_TOOL0 = 100, B_PLAY = 1, B_SAVE, B_NEW, B_PREV, B_NEXT, B_RENAME, B_UNDO, B_REDO, B_SNAP, B_SMOOTH, B_HELP, B_FOLDER, B_BG, B_TILES, B_ACID };
     void pressButton(int id) {
         if (id >= B_TOOL0 && id < B_TOOL0 + T_COUNT) { selectTool((Tool)(id - B_TOOL0)); return; }
         if (id >= B_ITEM0 && id < B_ITEM0 + kItemPaletteN) { itemType = kItemPalette[id - B_ITEM0]; if (tool != T_FUEL) selectTool(T_FUEL); return; }
@@ -627,7 +696,9 @@ struct App {
         case B_HELP: help = !help; break;
         case B_FOLDER: setStatus("Levels are in " + levelDir.string()); break;
         case B_BG: nextBackground(); break;
-        case B_TILES: pushUndo(); L.tiles = L.tiles % 5 + 1; changed(); break;
+        case B_TILES: pushUndo(); L.tiles = L.tiles % kTileSets + 1; changed(); break;
+        case B_ACID: pushUndo(); L.acid.on = !L.acid.on; if (L.acid.on) { L.acid = Acid(); L.acid.on = true; sel = {Sel::ACID, 0, 1}; } else if (sel.k == Sel::ACID) sel = Sel();
+            changed(); setStatus(L.acid.on ? "Rising acid on - drag its two lines to set where it starts and stops; 9 / 0 delay, - / = speed" : "Rising acid off"); break;
         }
     }
     void nextBackground(int step = 1) {                         // 1-10 Sammy's own, 11-32 Quagmire 3's
@@ -684,14 +755,16 @@ struct App {
                 if (k == SDLK_UP || k == SDLK_w) quizMove(-1);
                 else if (k == SDLK_DOWN || k == SDLK_s) quizMove(1);
                 else if (!repeat && (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE || k == SDLK_q)) { quizAnswer(); signKey = k; }
+                return;
             }
-            return;
-        }
-        if (playing && sam.signNow >= 0) {                                  // a sign's message is up: any key goes on
-            if (down && !repeat) { sam.signNow = -1; signKey = k; }        // (that press is the message's: the game doesn't see
+        }                                                                   // (a key let go still lets go: below)
+        else if (playing && sam.signNow >= 0 && down) {                     // a sign's message is up: any key goes on
+            if (!repeat) { sam.signNow = -1; signKey = k; }                // (that press is the message's: the game doesn't see
             return;                                                         //  that key until it is let go, as in Sammy)
         }
-        if (signKey && k == signKey) { if (!down) signKey = 0; return; }
+        // (Quagmire 3) a key let go while a message was up still counts as let go: before, it was lost, and the game
+        // went on thinking it held (Q held: he read the sign again and again; a direction: he stood pushing)
+        if (signKey && k == signKey) { if (down) return; signKey = 0; }
         if (playing) {
             bool* h = nullptr;
             if (k == SDLK_a || k == SDLK_LEFT) h = &held.left;              // Sammy's own default keys: A D S W, Space, Q
@@ -733,7 +806,11 @@ struct App {
                 d.horiz = !d.horiz; b = liftBox(d);
                 if (d.horiz) { d.lo = b.l - before; d.hi = b.r + after; } else { d.lo = b.t - before; d.hi = b.b + after; }
                 changed(); }
+            else if (sel.k == Sel::WALL && shift) {                        // (Quagmire 3) Shift+X: plain, locked (a key opens it), a target gate
+                pushUndo(); Wall& d = L.walls[sel.i]; d.lock = (d.lock + 1) % 3; changed();
+                setStatus(d.lock == 1 ? "Locked wall: Sammy with a key opens it by rolling into it" : d.lock == 2 ? "Target gate: it opens when every target in the level is lit (and any gold ninja is down)" : "A plain wall"); }
             else if (sel.k == Sel::WALL) { pushUndo(); L.walls[sel.i].style = L.walls[sel.i].style ? 0 : 1; changed(); setStatus(L.walls[sel.i].style ? "Pillar: rocks break on it" : "Rail: rocks pass through it"); }
+            else if (sel.k == Sel::WHEEL) { pushUndo(); L.wheels[sel.i].speed = -L.wheels[sel.i].speed; changed(); setStatus(L.wheels[sel.i].speed >= 0 ? "Turns clockwise" : "Turns anticlockwise"); }
             else if (sel.k == Sel::FLOOR || sel.k == Sel::POINT) { pushUndo(); auto& f = L.floors[sel.i]; f.style = f.style ? 0 : 1; changed(); setStatus(f.style ? "Floor: rocks pass through it" : "Solid floor: rocks break on it"); }
             else if (sel.k == Sel::LOCK) {                                 // what the lock opens: nothing, a lift (appears), a wall (goes)
                 pushUndo(); Lock& kk = L.lock; int n = 1 + (int)L.lifts.size() + (int)L.walls.size();
@@ -741,8 +818,10 @@ struct App {
                 kk.liftT = kk.wallT = -1; if (cur >= 1 && cur <= (int)L.lifts.size()) kk.liftT = cur - 1; else if (cur > (int)L.lifts.size()) kk.wallT = cur - 1 - (int)L.lifts.size();
                 changed(); }
             break;
-        case SDLK_z: if (sel.k == Sel::LIFT) { pushUndo(); Lift& d = L.lifts[sel.i]; d.wide = !d.wide; if (d.horiz) d.hi += d.wide ? 31 : -31; changed(); } break;
-        case SDLK_y: pushUndo(); L.tiles = L.tiles % 5 + 1; changed(); setStatus("Platform style " + std::to_string(L.tiles) + " of 5 (Sammy's five tile sets)"); break;
+        case SDLK_z: if (sel.k == Sel::LIFT) { pushUndo(); Lift& d = L.lifts[sel.i]; d.wide = !d.wide; if (d.horiz) d.hi += d.wide ? 31 : -31; changed(); }
+            else if (sel.k == Sel::WHEEL) { pushUndo(); L.wheels[sel.i].wide = !L.wheels[sel.i].wide; changed(); }
+            break;
+        case SDLK_y: pushUndo(); L.tiles = L.tiles % kTileSets + 1; changed(); setStatus("Platform style " + std::to_string(L.tiles) + " of " + std::to_string(kTileSets) + (L.tiles <= 5 ? " (Sammy's)" : " (Quagmire 3's)")); break;
         case SDLK_9: case SDLK_0:
             if (sel.k == Sel::ENEMY) { pushUndo(); auto& e = L.enemies[sel.i]; e.w6 += (k == SDLK_9 ? -1 : 1) * ((e.type == 4 || e.type == 8) ? 5 : 1); if (e.type == 4) e.w6 = std::max(30, e.w6);
                 if (e.type == kGhostType) { int n = std::max(1, (int)quizParts(e).size() - 1); e.w6 = std::max(1, std::min(n, e.w6)); }
@@ -752,6 +831,8 @@ struct App {
                 if (k == SDLK_0) s = std::min(4, s + 1); else if (s > 1) s--; else dir = -dir;
                 d.speed = s * dir; changed(); }
             else if (sel.k == Sel::SIGN) { pushUndo(); auto& gg = L.signs[sel.i]; gg.type = (gg.type + (k == SDLK_0 ? 0 : 1)) % 3 + 1; changed(); }
+            else if (sel.k == Sel::WHEEL) { pushUndo(); auto& c = L.wheels[sel.i]; c.speed = std::max(-360, std::min(360, c.speed + (k == SDLK_0 ? 5 : -5))); changed(); }
+            else if (sel.k == Sel::ACID) { pushUndo(); L.acid.delay = std::max(0, std::min(60, L.acid.delay + (k == SDLK_9 ? -1 : 1))); changed(); }
             else if (sel.k == Sel::LOCK) {                                  // 2-5 buttons
                 pushUndo(); auto& c = L.lock.colours; if (k == SDLK_0 && c.size() < 5) c.push_back((int)c.size() + 1); else if (k == SDLK_9 && c.size() > 2) c.pop_back();
                 L.lock.kinds = (int)c.size(); changed(); }
@@ -771,7 +852,11 @@ struct App {
                 d.lo = std::max(-50, std::min(a0, d.lo - st)); d.hi = std::min(top + 50, std::max(a1, d.hi + st)); changed(); }
             else if (sel.k == Sel::WALL) { pushUndo(); auto& d = L.walls[sel.i]; d.bot = std::max(d.top + 20, d.bot + (k == SDLK_MINUS ? -10 : 10)); changed(); }
             else if (sel.k == Sel::BAR) { pushUndo(); auto& b = L.bars[sel.i]; b.r = std::max(b.l + 20, b.r + (k == SDLK_MINUS ? -10 : 10)); changed(); }
+            else if (sel.k == Sel::WHEEL) { pushUndo(); auto& c = L.wheels[sel.i];
+                if (shift) c.arms = std::max(1, std::min(kMaxWheelArms, c.arms + (k == SDLK_MINUS ? -1 : 1))); else c.radius = std::max(20, std::min(300, c.radius + (k == SDLK_MINUS ? -10 : 10)));
+                changed(); }
             else if (sel.k == Sel::LOCK) { pushUndo(); L.lock.len = std::max(1, std::min(8, L.lock.len + (k == SDLK_MINUS ? -1 : 1))); changed(); }
+            else if (sel.k == Sel::ACID) { pushUndo(); L.acid.speed = std::max(1, std::min(120, L.acid.speed + (k == SDLK_MINUS ? -1 : 1) * (shift ? 5 : 1))); changed(); }
             else if (tool == T_ENEMY) { int i = 0; while (i < kEnemyTypeCount && kEnemyTypes[i].type != enemyType) i++; i = (i + (k == SDLK_MINUS ? kEnemyTypeCount - 1 : 1)) % kEnemyTypeCount; enemyType = kEnemyTypes[i].type; }
             break;
         case SDLK_h: case SDLK_SLASH: help = !help; break;
@@ -792,17 +877,20 @@ struct App {
                 if (b == SDL_CONTROLLER_BUTTON_DPAD_UP) quizMove(-1);
                 else if (b == SDL_CONTROLLER_BUTTON_DPAD_DOWN) quizMove(1);
                 else if (b == SDL_CONTROLLER_BUTTON_A || b == SDL_CONTROLLER_BUTTON_B || b == SDL_CONTROLLER_BUTTON_X || b == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) { quizAnswer(); signPad = b; }
+                return;
             }
-            return;
-        }
-        if (sam.signNow >= 0) { if (down) { sam.signNow = -1; signPad = b; } return; }   // a sign's message: a button goes on
-        if (b == signPad) { if (!down) signPad = 255; return; }                       // (and isn't the game's until let go)
+        }                                                                   // (a button let go still lets go: below)
+        else if (sam.signNow >= 0 && down) { sam.signNow = -1; signPad = b; return; }  // a sign's message: a button goes on
+        // (Quagmire 3) a button let go while a message was up still counts as let go: before, it was lost, and the game
+        // went on thinking it held (X held: he read the sign again and again; the d-pad: he stood pushing, shaking)
+        if (b == signPad) { if (down) return; signPad = 255; }                        // (and isn't the game's until let go)
         switch (b) {
         case SDL_CONTROLLER_BUTTON_DPAD_LEFT: held.left = down; break;
         case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: held.right = down; break;
         case SDL_CONTROLLER_BUTTON_DPAD_UP: held.up = down; break;
         case SDL_CONTROLLER_BUTTON_A: case SDL_CONTROLLER_BUTTON_B: if (down) jumpQ = true; padJumpHeld = down; break;
         case SDL_CONTROLLER_BUTTON_X: case SDL_CONTROLLER_BUTTON_Y: if (down) rotorQ = true; padRotorHeld = down; break;
+        case SDL_CONTROLLER_BUTTON_LEFTSTICK: if (down) hatQ = true; padHatHeld = down; break;   // the rotor's own button
         case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: if (down) fireQ = true; padFireHeld = down; break;
         case SDL_CONTROLLER_BUTTON_DPAD_DOWN: held.down = down; break;
         case SDL_CONTROLLER_BUTTON_START: if (down) stopPlay(); break;
@@ -815,30 +903,140 @@ struct App {
     // (Q3_SWITCHUI=1 shows all of it on a computer, for testing)
     bool switchUI = false; int menuTop = 0; SDL_Joystick* joy = nullptr; Uint32 padHeld = 0, nxLogical = 0;
     bool menuOpen = false, paused = false, docked = false; int page = 0, mainSel = 0, fadeA = 0, goT = 0, dockCheck = 0;
-    int nxFilter = 1, nxScan = 0; bool nxSound = true;            // Picture: 0 Smooth, 1 Sharp; Scanlines: 0 Off, 1 Light, 2 Strong
+    int nxFilter = 1, nxScan = 0; bool nxSound = true, nxMotion = true;   // (nxMotion: the background's breathing and mist)
+               // Picture: 0 Smooth, 1 Sharp; Scanlines: 0 Off, 1 Light, 2 Strong
     SDL_Texture* canvas = nullptr; SDL_Texture* mid = nullptr; int midK = 0;
+    // (Quagmire 3, Switch) between levels: the last picture of the level just left blurs (the next one loads behind
+    // it, so its loading isn't seen), then crossfades into the new one. Phase 1 blurring, 2 crossfading.
+    SDL_Texture* snapTex = nullptr; int transPhase = 0, transT = 0;
+    std::vector<uint8_t> snapPx, snapHud;                           // (the picture, blurred a step more each frame: softblur.h; its status bar)
+    SDL_FRect nxDst{0, 0, 0, 0};                                    // where the level picture goes on the screen
+    // (The first blur shrank the picture to a quarter and a tenth and stretched it back: that made blocks and shimmer.
+    // Now the picture is read back once and blurred properly, a step a frame, at full size.)
+    static constexpr int kBlurT = 18, kFadeT = 24, kBlurR = 3;      // frames: blurring, crossfading; blur radius a frame
+    bool nxSnapshot() {                                             // the screen's level picture, read back to be blurred
+        if (!canvas) return false;
+        if (!snapTex) {
+            snapTex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, kCanvasW, kLevelH);
+            if (!snapTex) return false;
+            SDL_SetTextureScaleMode(snapTex, SDL_ScaleModeLinear); SDL_SetTextureBlendMode(snapTex, SDL_BLENDMODE_BLEND);
+        }
+        snapPx.assign((size_t)kCanvasW * kLevelH * 4, 0); snapHud.clear();
+        SDL_Texture* old = SDL_GetRenderTarget(ren); SDL_SetRenderTarget(ren, canvas);
+        int ok = SDL_RenderReadPixels(ren, nullptr, SDL_PIXELFORMAT_ABGR8888, snapPx.data(), kCanvasW * 4);
+        SDL_SetRenderTarget(ren, old);
+        if (ok != 0) return false;
+        for (size_t i = 3; i < snapPx.size(); i += 4) snapPx[i] = 255;
+        SDL_UpdateTexture(snapTex, nullptr, snapPx.data(), kCanvasW * 4); return true;
+    }
+    void nxBlurStep() {                                             // one frame's more blur (phase 1)
+        if (!snapTex || snapPx.empty()) return;
+        // the whole picture blurs but the status bar, which stays sharp (it's the same in the next level): under it, for the
+        // blur, the level is filled in from just above and below it, so nothing dark bleeds out round it
+        const int hx0 = kSideX, hx1 = kSideX + kLevelW, hy0 = 396, hy1 = 448;
+        if (snapHud.empty()) { snapHud.resize((size_t)(hx1 - hx0) * (hy1 - hy0) * 4);
+            for (int y = hy0; y < hy1; y++) std::copy_n(&snapPx[((size_t)y * kCanvasW + hx0) * 4], (hx1 - hx0) * 4, &snapHud[(size_t)(y - hy0) * (hx1 - hx0) * 4]); }
+        for (int y = hy0; y < hy1; y++) { float f = (y - hy0 + 1) / (float)(hy1 - hy0 + 1);
+            for (int x = hx0; x < hx1; x++) for (int c = 0; c < 3; c++) snapPx[((size_t)y * kCanvasW + x) * 4 + c] =
+                (uint8_t)(snapPx[((size_t)(hy0 - 1) * kCanvasW + x) * 4 + c] * (1 - f) + snapPx[((size_t)hy1 * kCanvasW + x) * 4 + c] * f + 0.5f); }
+        softBlurStep(snapPx.data(), kCanvasW, kLevelH, kBlurR);
+        for (int y = hy0; y < hy1; y++) std::copy_n(&snapHud[(size_t)(y - hy0) * (hx1 - hx0) * 4], (hx1 - hx0) * 4, &snapPx[((size_t)y * kCanvasW + hx0) * 4]);
+        SDL_UpdateTexture(snapTex, nullptr, snapPx.data(), kCanvasW * 4);
+    }
+    void nxDrawSnapshot(float blur, float a) {                      // the picture of the level left: blur 0..1 (for the dimming), opacity 0..1
+        if (!snapTex || a <= 0) return;
+        SDL_SetTextureAlphaMod(snapTex, (Uint8)(255 * std::min(1.0f, a))); SDL_RenderCopyF(ren, snapTex, nullptr, &nxDst); SDL_SetTextureAlphaMod(snapTex, 255);
+        g.rect(nxDst.x, nxDst.y, nxDst.w, nxDst.h * 396 / kLevelH, rgb(0x000000, (Uint8)(255 * a * 0.15f * blur)));   // (the level a little darker as it goes:
+        float sy = nxDst.h / kLevelH, sx = nxDst.w / kCanvasW;                                                           //  all round the status bar)
+        g.rect(nxDst.x, nxDst.y + 396 * sy, kSideX * sx, (kLevelH - 396) * sy, rgb(0x000000, (Uint8)(255 * a * 0.15f * blur)));
+        g.rect(nxDst.x + (kSideX + kLevelW) * sx, nxDst.y + 396 * sy, (kCanvasW - kSideX - kLevelW) * sx, (kLevelH - 396) * sy, rgb(0x000000, (Uint8)(255 * a * 0.15f * blur)));
+        g.rect(nxDst.x + kSideX * sx, nxDst.y + 448 * sy, kLevelW * sx, (kLevelH - 448) * sy, rgb(0x000000, (Uint8)(255 * a * 0.15f * blur)));
+    }
     static constexpr int kCanvasW = 854, kSideX = 107;             // 16:9 at Sammy's 480 lines: the level in the middle, its background continued at the sides
-    static constexpr const char* kBuild = "build 1";
+    static constexpr const char* kBuild = "v0.0.3";
+    // the game (as the Quagmire and Sammy ports): a title screen, + starts a new game, the levels in order; every 5th
+    // level is a checkpoint, kept in progress.txt (the furthest level reached), and Level Select starts at any one reached
+    int nxMode = 3;                                                 // not playing: 0 the title screen, 1 My Levels (the SD card's), 2 the end, 3 the start-up card
+    int introT = 0; SDL_Texture* logoTex = nullptr;                 // (the first Quagmire's CelluSoft card and its fanfare)
+    bool campaign = false; int bestLevel = 1, myCur = 0, lvlSel = 0, endT = 0;
+    std::vector<fs::path> campFiles, myFiles;
+    bool quitSting = false;                                         // (Return to Title from a game played the poison's sting)
+    titleanim::Title titleAnim;                                     // (the title screen, gently animated)
+    fs::path nxProgressPath() const { return home / "progress.txt"; }
+    long hiScore = 0; bool newHi = false;                         // (Ninja El) the best score, kept on the SD card
+    fs::path nxHiPath() const { return home / "highscore.txt"; }
+    void nxLoadHi() { std::ifstream f(nxHiPath()); long v = 0; if (f >> v && v > 0) hiScore = v; }
+    void nxSaveHi() { std::ofstream(nxHiPath()) << hiScore << "\n"; }
+    void nxLoadProgress() { std::ifstream f(nxProgressPath()); int b = 1; if (f >> b && b >= 1) bestLevel = std::max(1, std::min(b, (int)campFiles.size())); }
+    void nxSaveProgress() { std::ofstream(nxProgressPath()) << bestLevel << "\n"; }
+    std::vector<int> nxCheckpoints() const { std::vector<int> v; for (int l = 1; l <= (int)campFiles.size(); l += 5) if (l <= bestLevel) v.push_back(l); if (v.empty()) v.push_back(1); return v; }
+    void nxReached(int lvl) { if (campaign && lvl > bestLevel) { bestLevel = lvl; nxSaveProgress(); } }
+    void nxMakeTitle() {
+        if (logoTex) { SDL_DestroyTexture(logoTex); logoTex = nullptr; }
+        { SDL_RWops* rw = SDL_RWFromConstMem(kLogoBmp, (int)sizeof kLogoBmp); SDL_Surface* s = rw ? SDL_LoadBMP_RW(rw, 1) : nullptr;
+          if (s) { logoTex = SDL_CreateTextureFromSurface(ren, s); SDL_FreeSurface(s); if (logoTex) SDL_SetTextureScaleMode(logoTex, SDL_ScaleModeNearest); } }
+        titleAnim.init(ren);                                        // the title screen, in layers (title_anim.h)
+    }
+    void nxLeaveCampaign() { if (campaign) { campaign = false; files = myFiles; openLevel(myCur); } }
+    void nxStartCampaign(int lvl) {                                 // a new game at level lvl (1, or a checkpoint)
+        if (campFiles.empty()) return;
+        Sound::stopIntro(); Sound::playStart();                    // (a new game, or from Level Select: the Start sound)
+        if (playing) stopPlay();
+        if (!campaign) { myFiles = files; myCur = cur; }
+        campaign = true; files = campFiles; openLevel(lvl - 1); nxMode = 0; page = 0;
+        nxPlay(); nxReached(lvl);
+    }
+    void nxToTitle() { transPhase = 0; if (playing) stopPlay(); nxLeaveCampaign(); nxMode = 0; menuOpen = paused = false; goT = 0; endT = 0; page = 0; fadeA = 255; }
     enum { NB_A, NB_B, NB_X, NB_Y, NB_LSTICK, NB_RSTICK, NB_L, NB_R, NB_ZL, NB_ZR, NB_PLUS, NB_MINUS, NB_DL, NB_DU, NB_DR, NB_DD,
            NB_SL = 16, NB_SU, NB_SR, NB_SD };                      // (libnx's SDL joystick button order; 16-19: the left stick as a d-pad)
     float u() const { return H / 720.0f; }                          // size of the Switch's menus: 1 in handheld, 1.5 docked
     fs::path nxSettingsPath() const { return home / "switch-settings.txt"; }
-    void nxLoadSettings() { std::ifstream f(nxSettingsPath()); int a, b, c; if (f >> a >> b >> c) { nxFilter = a & 1; nxScan = std::max(0, std::min(2, b)); nxSound = c != 0; } Sound::setMuted(!nxSound); }
-    void nxSaveSettings() { std::ofstream(nxSettingsPath()) << nxFilter << " " << nxScan << " " << (nxSound ? 1 : 0) << "\n"; }
-    std::vector<int> nxItems() const {                              // 0 Resume, 1 Level Select, 2 Sound, 5 Picture, 6 Scanlines, 3 Controls, 4 Restart level
+    void nxLoadSettings() { std::ifstream f(nxSettingsPath()); int a, b, c, d; if (f >> a >> b >> c) { nxFilter = a & 1; nxScan = std::max(0, std::min(2, b)); nxSound = c != 0; if (f >> d) nxMotion = d != 0; } Sound::setMuted(!nxSound); }
+    void nxSaveSettings() { std::ofstream(nxSettingsPath()) << nxFilter << " " << nxScan << " " << (nxSound ? 1 : 0) << " " << (nxMotion ? 1 : 0) << "\n"; }
+    // 0 Resume, 7 Level Select (the title screen), 8 My Levels (the title screen), 1 Level List (playing one of My Levels),
+    // 2 Sound, 5 Picture, 6 Scanlines, 3 Controls, 4 Restart Level, 9 Return to Title
+    std::vector<int> nxItems() const {
         std::vector<int> v = {0};
-        if (playing) v.push_back(1);
-        v.push_back(2); v.push_back(5); v.push_back(6); v.push_back(3);
+        bool title = !playing && nxMode == 0;
+#ifndef NINJA_EL
+        if (title) v.push_back(7);                                   // (My Levels is gone from the Switch: the Mac is for trying levels)
+#endif
+        if (playing && !campaign) v.push_back(1);
+        v.push_back(2); v.push_back(5); v.push_back(6); v.push_back(10); v.push_back(3);
         if (playing) v.push_back(4);
+        if (playing || nxMode == 1) v.push_back(9);
         return v;
     }
-    void nxGoToLevels() { if (playing) stopPlay(); menuOpen = paused = false; goT = 0; fadeA = 255; }
-    void nxPlay() { menuOpen = paused = false; goT = 0; fadeA = 255; startPlay(false); nxLogical = 0; }
+    void nxGoToLevels() { if (playing) stopPlay(); nxLeaveCampaign(); nxMode = 1; menuOpen = paused = false; goT = 0; fadeA = 255; }
+    void nxPlay() { transPhase = 0; menuOpen = paused = false; goT = 0; fadeA = 255; startPlay(false); nxLogical = 0; }
     void switchButton(int b, bool down) {
         if (menuOpen) {                                             // the - menu
             if (!down) return;
+            const int was[4] = {page, mainSel, lvlSel, (int)menuOpen};
+            menuButton(b);
+            if (!menuOpen && campaign && playing && was[0] == 1) return;   // (a game started from Level Select: the Start sound plays)
+            if (quitSting) { quitSting = false; return; }                // (the sting instead of the click)
+            if (b == NB_A || b == NB_PLUS) Sound::playClick(true);
+            else if (page != was[0] || mainSel != was[1] || lvlSel != was[2] || (int)menuOpen != was[3]) Sound::playClick(false);
+            return;
+        }
+        menuKeys(b, down);
+    }
+    void menuButton(int b) {
+        {
             std::vector<int> it = nxItems();
             if (page == 2) { if (b == NB_A || b == NB_B || b == NB_MINUS) page = 0; return; }
+            if (page == 1) {                                        // Level Select: the checkpoints reached (columns of 10)
+                std::vector<int> cp = nxCheckpoints(); int n = (int)cp.size();
+                lvlSel = std::max(0, std::min(lvlSel, n - 1));
+                if (b == NB_DU || b == NB_SU) lvlSel = (lvlSel + n - 1) % n;
+                else if (b == NB_DD || b == NB_SD) lvlSel = (lvlSel + 1) % n;
+                else if ((b == NB_DR || b == NB_SR) && lvlSel + 10 < n) lvlSel += 10;
+                else if ((b == NB_DL || b == NB_SL) && lvlSel >= 10) lvlSel -= 10;
+                else if (b == NB_B || b == NB_MINUS) page = 0;
+                else if (b == NB_A || b == NB_PLUS) { menuOpen = false; nxStartCampaign(cp[lvlSel]); }
+                return;
+            }
             if (b == NB_DU || b == NB_SU) mainSel = (mainSel + (int)it.size() - 1) % (int)it.size();
             else if (b == NB_DD || b == NB_SD) mainSel = (mainSel + 1) % (int)it.size();
             else if (b == NB_B || b == NB_MINUS || b == NB_PLUS) menuOpen = false;
@@ -849,13 +1047,34 @@ struct App {
                 else if (id == 2) { nxSound = !nxSound; Sound::setMuted(!nxSound); nxSaveSettings(); }
                 else if (id == 5) { nxFilter ^= 1; nxSaveSettings(); }
                 else if (id == 6) { nxScan = (nxScan + 1) % 3; nxSaveSettings(); }
+                else if (id == 10) { nxMotion = !nxMotion; nxSaveSettings(); }
                 else if (id == 3) page = 2;
                 else if (id == 4) nxPlay();
+                else if (id == 7) { page = 1; lvlSel = (int)nxCheckpoints().size() - 1; }
+                else if (id == 8) nxGoToLevels();
+                else if (id == 9) { bool inGame = playing; nxToTitle(); if (inGame) { Sound::play(409); quitSting = true; } }   // (leaving a game: the poison's sting)
             }
             return;
         }
-        if (!playing) {                                             // the list of levels
+    }
+    void menuKeys(int b, bool down) {
+        if (!playing && nxMode == 3) {                              // the start-up card: a button skips to its fade out
+            if (down && (b == NB_PLUS || b == NB_A || b == NB_B || b == NB_MINUS) && introT < kIntroIn + kIntroHold) introT = kIntroIn + kIntroHold;
+            return;
+        }
+        if (!playing && nxMode == 0) {                              // the title screen: + (or A) starts a new game
             if (!down) return;
+            if (b == NB_PLUS || b == NB_A) nxStartCampaign(1);
+            else if (b == NB_MINUS) { menuOpen = true; page = 0; mainSel = 0; Sound::playClick(false); }
+            return;
+        }
+        if (!playing && nxMode == 2) {                              // the end: back to the title
+            if (down && endT > 90 && (b == NB_PLUS || b == NB_A || b == NB_B)) nxToTitle();
+            return;
+        }
+        if (!playing) {                                             // My Levels: the list of the SD card's levels
+            if (!down) return;
+            if (b == NB_B) { nxToTitle(); return; }
             int n = (int)files.size();
             if ((b == NB_DU || b == NB_SU) && n) openLevel((cur + n - 1) % n);
             else if ((b == NB_DD || b == NB_SD) && n) openLevel((cur + 1) % n);
@@ -868,7 +1087,7 @@ struct App {
         if (goT > 0) return;                                        // the Game Over card
         if (sam.signNow < 0) {
             if (b == NB_PLUS) { if (down) paused = !paused; return; }
-            if (b == NB_MINUS) { if (down) { menuOpen = true; page = 0; mainSel = 0; paused = false; } return; }
+            if (b == NB_MINUS) { if (down) { menuOpen = true; page = 0; mainSel = 0; paused = false; Sound::playClick(false); } return; }
         }
     }
     void nxGameKeys() {                                             // the buttons the game sees, from what is held (the Sammy port's layout)
@@ -876,16 +1095,18 @@ struct App {
         Uint32 now = 0;
         if (H_(NB_DL) | H_(NB_SL)) now |= 1;
         if (H_(NB_DR) | H_(NB_SR)) now |= 2;
-        if (H_(NB_DU) | H_(NB_SU) | H_(NB_Y)) now |= 4;              // Up or Y: climb ladders, use teleporters
+        if (H_(NB_DU) | H_(NB_SU) | H_(NB_Y)) now |= 4;              // Up or Y: climb ladders (and up with the rotor)
         if (H_(NB_DD) | H_(NB_SD)) now |= 8;                         // down: duck
         if (H_(NB_A) | H_(NB_B)) now |= 16;                          // A or B: jump
         if (H_(NB_X)) now |= 32;                                      // X: Sammy's "Q" (rotor, read, press, arm)
         if (H_(NB_L) | H_(NB_R) | H_(NB_ZL) | H_(NB_ZR)) now |= 64;  // L, R, ZL, ZR: throw
         if (sam.signNow >= 0 && H_(NB_PLUS)) now |= 128;             // (+ also goes on from a sign's message)
-        static const Uint8 code[8] = {SDL_CONTROLLER_BUTTON_DPAD_LEFT, SDL_CONTROLLER_BUTTON_DPAD_RIGHT, SDL_CONTROLLER_BUTTON_DPAD_UP, SDL_CONTROLLER_BUTTON_DPAD_DOWN,
-                                      SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_X, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, SDL_CONTROLLER_BUTTON_GUIDE};
+        if (H_(NB_LSTICK)) now |= 256;                               // L3 (press the left stick): the rotor, and only the rotor
+        static const Uint8 code[9] = {SDL_CONTROLLER_BUTTON_DPAD_LEFT, SDL_CONTROLLER_BUTTON_DPAD_RIGHT, SDL_CONTROLLER_BUTTON_DPAD_UP, SDL_CONTROLLER_BUTTON_DPAD_DOWN,
+                                      SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_X, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, SDL_CONTROLLER_BUTTON_GUIDE,
+                                      SDL_CONTROLLER_BUTTON_LEFTSTICK};
         Uint32 ch = now ^ nxLogical; nxLogical = now;
-        for (int i = 0; i < 8; i++) if (ch & (1u << i)) padButton(code[i], (now >> i) & 1);
+        for (int i = 0; i < 9; i++) if (ch & (1u << i)) padButton(code[i], (now >> i) & 1);
     }
     void switchPoll() {                                             // the Joy-Cons, read every frame
         if (!joy) return;
@@ -897,6 +1118,7 @@ struct App {
         if (ly < -0.6f) now |= 1u << NB_SU;
         if (ly > 0.6f) now |= 1u << NB_SD;
         float ry = SDL_JoystickGetAxis(joy, 3) / 32767.f; padStickY = (std::fabs(ry) < 0.2f || paused || menuOpen) ? 0 : ry;
+        { float rx = SDL_JoystickGetAxis(joy, 2) / 32767.f; padStickX = (paused || menuOpen) ? 0 : rx; }
         Uint32 ch = now ^ padHeld;
         for (int b = 0; b < 20; b++) if (ch & (1u << b)) { bool d = (now >> b) & 1; padHeld = d ? (padHeld | (1u << b)) : (padHeld & ~(1u << b)); switchButton(b, d); }
         nxAfterButtons();
@@ -907,11 +1129,12 @@ struct App {
         bool d = appletGetOperationMode() == AppletOperationMode_Console;
         if (!first && d == docked) return;
         docked = d;
-        if (!first) { if (canvas) SDL_DestroyTexture(canvas); if (mid) SDL_DestroyTexture(mid); canvas = mid = nullptr; SDL_DestroyRenderer(ren); SDL_DestroyWindow(win); }
-        win = SDL_CreateWindow("Quagmire 3", 0, 0, d ? 1920 : 1280, d ? 1080 : 720, SDL_WINDOW_FULLSCREEN);
+        if (!first) { if (canvas) SDL_DestroyTexture(canvas); if (mid) SDL_DestroyTexture(mid); canvas = mid = nullptr;
+                      if (snapTex) SDL_DestroyTexture(snapTex); snapTex = nullptr; transPhase = 0; SDL_DestroyRenderer(ren); SDL_DestroyWindow(win); }
+        win = SDL_CreateWindow(GAME_NAME, 0, 0, d ? 1920 : 1280, d ? 1080 : 720, SDL_WINDOW_FULLSCREEN);
         ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC | SDL_RENDERER_TARGETTEXTURE);
         if (!ren) ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
-        if (!first) { g.init(ren, win); look.init(ren); fadeA = 255; }
+        if (!first) { g.init(ren, win); look.init(ren); if (switchUI) look.setWide(kSideX); nxMakeTitle(); fadeA = 255; }
 #else
         (void)first;
 #endif
@@ -921,16 +1144,21 @@ struct App {
     void nxPresentLevel() {
         int ow, oh; SDL_GetRendererOutputSize(ren, &ow, &oh);
         if (!canvas) { canvas = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET, kCanvasW, kLevelH); }
-        if (!canvas) { SDL_FRect d{fx, fy, kLevelW * fs_, kLevelH * fs_}; SDL_RenderCopyF(ren, look.screen, nullptr, &d); return; }
+        if (!canvas) { SDL_FRect d{fx, fy, kLevelW * fs_, kLevelH * fs_}; SDL_Rect ls = look.levelSrc(); SDL_RenderCopyF(ren, look.screen, &ls, &d); return; }
         SDL_SetRenderTarget(ren, canvas); SDL_RenderSetScale(ren, 1, 1); SDL_RenderSetClipRect(ren, nullptr);
         SDL_SetRenderDrawColor(ren, 0, 0, 0, 255); SDL_RenderClear(ren);
-        char nm[8]; snprintf(nm, sizeof nm, "bg%d", std::max(1, std::min(kBackgroundCount, L.background))); int bi = look.sheet(nm);
-        if (bi >= 0 && look.tex[bi]) {
-            int tw = look.tw[bi], th = look.th[bi];
-            for (int y = 0; y < kLevelH; y += th) for (int x = -((kSideX + tw - 1) / tw) * tw; x < kLevelW + kSideX; x += tw) {
-                SDL_Rect dd{kSideX + x, y, tw, th}; SDL_RenderCopy(ren, look.tex[bi], nullptr, &dd); }
+        if (look.ox == kSideX) SDL_RenderCopy(ren, look.screen, nullptr, nullptr);   // the level, drawn 16:9 already: its sides
+        else {                                                       // (and everything that goes past its edges) included
+            char nm[8]; snprintf(nm, sizeof nm, "bg%d", std::max(1, std::min(kBackgroundCount, L.background))); int bi = look.sheet(nm);
+            if (bi >= 0 && look.tex[bi]) {
+                int tw = look.tw[bi], th = look.th[bi];
+                for (int y = 0; y < kLevelH; y += th) for (int x = -((kSideX + tw - 1) / tw) * tw; x < kLevelW + kSideX; x += tw) {
+                    SDL_Rect dd{kSideX + x, y, tw, th}; SDL_RenderCopy(ren, look.tex[bi], nullptr, &dd); }
+            }
+            if (nxMotion) look.bgMotion(L.background, SDL_GetTicks() / 1000.0f, 0, SDL_Rect{0, 0, kCanvasW, kLevelH});
+            SDL_Rect lv{kSideX, 0, kLevelW, kLevelH}; SDL_RenderCopy(ren, look.screen, nullptr, &lv);
         }
-        SDL_Rect lv{kSideX, 0, kLevelW, kLevelH}; SDL_RenderCopy(ren, look.screen, nullptr, &lv);
+        if (playing) drawLevelBox(14 - 4, 10 - 4);                  // the level box: in the screen's top left corner (14, 10), not the level's
         float s = (float)oh / kLevelH; SDL_FRect dst{(ow - kCanvasW * s) / 2, 0, kCanvasW * s, (float)oh};
         SDL_Texture* src = canvas;
         int K = std::max(1, (int)std::ceil(s - 0.01f));
@@ -951,6 +1179,7 @@ struct App {
         SDL_SetRenderTarget(ren, nullptr); g.updateScale(win);
         SDL_RenderCopyF(ren, src, nullptr, &dst);
         fs_ = s; fx = dst.x + kSideX * s; fy = 0;                     // (for what is drawn over it: the sign's message)
+        nxDst = dst;
     }
     void nxPanel(float cx, float cy, float w, float h) {            // the Sammy port's light-grey Mac window
         g.rect(cx - w / 2 - 3, cy - h / 2 - 3, w + 6, h + 6, rgb(0x303030)); g.rect(cx - w / 2 - 1, cy - h / 2 - 1, w + 2, h + 2, rgb(0xF4F4F4));
@@ -961,22 +1190,38 @@ struct App {
         const float k = u();
         g.rect(0, 0, W, H, rgb(0x000000, 150));
         std::vector<std::string> items; std::vector<std::pair<std::string, std::string>> ctl;
-        if (page == 2) ctl = {{"D-pad / left stick", "move, down = duck"}, {"Up or Y", "climb ladders, use teleporters"}, {"A or B", "jump"},
-                              {"X", "rotor, read signs, press buttons"}, {"Right stick up/down", "aim (stays where you leave it)"},
+#ifdef NINJA_EL
+        if (page == 2) ctl = {{"D-pad / left stick", "run"}, {"A or B", "crouch and spring (steer in the air)"}, {"ZR / R / ZL / L", "kick and chop"},
+                              {"Up or Y", "taunt"}, {"+", "pause"}, {"-", "this menu"}};
+        else
+#endif
+        if (page == 2) ctl = {{"D-pad / left stick", "move, down = duck"}, {"Up or Y", "climb ladders; fly up with the rotor"}, {"A or B", "jump"},
+                              {"X", "teleporters, signs, buttons, pick up, bars"}, {"L3 (press left stick)", "rotor (helicopter hat) out / away"}, {"Right stick up/down", "aim (stays where you leave it)"},
+                              {"Right stick left/right", "shot power (the way you face = further)"},
                               {"ZR / R / ZL / L", "throw (hold to keep throwing)"}, {"+", "pause"}, {"-", "this menu"}};
-        else for (int id : nxItems()) items.push_back(id == 0 ? "Resume" : id == 1 ? "Level Select" : id == 2 ? (nxSound ? "Sound:  On" : "Sound:  Off")
-                                        : id == 5 ? (nxFilter ? "Picture:  Sharp" : "Picture:  Smooth") : id == 6 ? (nxScan == 0 ? "Scanlines:  Off" : nxScan == 1 ? "Scanlines:  Light" : "Scanlines:  Strong")
+        else if (page == 1) { for (int l : nxCheckpoints()) { char b[40]; snprintf(b, sizeof b, l == 1 ? "Level 1  (new game)" : "Level %d", l); items.push_back(b); } }
+        else for (int id : nxItems()) items.push_back(id == 0 ? "Resume" : id == 1 ? "Level List" : id == 7 ? "Level Select" : id == 8 ? "My Levels" : id == 9 ? "Return to Title"
+                                        : id == 2 ? (nxSound ? "Sound:  On" : "Sound:  Off")
+                                        : id == 5 ? (nxFilter ? "Picture:  Sharp" : "Picture:  Smooth") : id == 6 ? (nxScan == 0 ? "Scanlines:  Off" : nxScan == 1 ? "Scanlines:  Light" : "Scanlines:  Strong") : id == 10 ? (nxMotion ? "Background motion:  On" : "Background motion:  Off")
                                         : id == 3 ? "Controls" : "Restart Level");
         int n = page == 2 ? (int)ctl.size() : (int)items.size();
-        float rowH = 31 * k, head = 70 * k, foot = 38 * k, w = (page == 2 ? 640 : 380) * k, h = head + foot + n * rowH;
+        const int cols = page == 1 ? std::max(1, (n + 9) / 10) : 1, rows = page == 1 ? std::min(n, 10) : n;   // (columns of 10: 101 levels make 21 checkpoints)
+        float rowH = 31 * k, head = 70 * k, foot = 38 * k, w = (page == 2 ? 640 : page == 1 && cols >= 3 ? 760 : page == 1 && cols == 2 ? 560 : 380) * k, h = head + foot + rows * rowH;
         float cx = W / 2, cy = H / 2, x0 = cx - w / 2, y0 = cy - h / 2;
         nxPanel(cx, cy, w, h);
-        if (page == 2) { float tw = g.textWidth("CONTROLS", 26 * k, true); g.text("CONTROLS", cx - tw / 2, y0 + 16 * k, 26 * k, rgb(0x9B2257), true); }
+        if (page == 2 || page == 1) { const char* tt = page == 2 ? "CONTROLS" : "LEVEL SELECT"; float tw = g.textWidth(tt, 26 * k, true); g.text(tt, cx - tw / 2, y0 + 16 * k, 26 * k, rgb(0x9B2257), true); }
         else { float tq = g.textWidth("QUAGMIRE 3", 26 * k, true), tn = g.textWidth("NX", 15 * k, true), sx0 = cx - (tq + 8 * k + tn) / 2;
                g.text("QUAGMIRE 3", sx0, y0 + 16 * k, 26 * k, rgb(0x9B2257), true); g.text("NX", sx0 + tq + 8 * k, y0 + 26 * k, 15 * k, rgb(0x9B2257), true); }
         float y = y0 + head;
         for (int i = 0; i < n; i++) {
             if (page == 2) { g.text(ctl[i].first, x0 + 26 * k, y, 17 * k, rgb(0x202020), true); g.text(ctl[i].second, x0 + 26 * k + 230 * k, y, 17 * k, rgb(0x202020)); }
+            else if (page == 1) {                                   // two columns of checkpoints
+                int c = i / 10, r = i % 10; float cw = (w - 20 * k) / cols, xx = x0 + 10 * k + c * cw, yy = y0 + head + r * rowH;
+                bool sel = i == lvlSel;
+                if (sel) g.rect(xx, yy - 4 * k, cw, rowH - 2 * k, rgb(0xA33B68));
+                float tw = g.textWidth(items[i], 18 * k); g.text(items[i], xx + cw / 2 - tw / 2, yy, 18 * k, sel ? rgb(0xFFFFFF) : rgb(0x202020));
+                continue;
+            }
             else {
                 bool sel = i == mainSel;
                 if (sel) g.rect(x0 + 10 * k, y - 4 * k, w - 20 * k, rowH - 2 * k, rgb(0xA33B68));
@@ -984,7 +1229,7 @@ struct App {
             }
             y += rowH;
         }
-        const char* hint = page == 2 ? "A / B / -: back" : "D-pad: choose    A: select    B / -: back";
+        const char* hint = page == 2 ? "A / B / -: back" : page == 1 ? "D-pad: choose    A: play    B / -: back" : "D-pad: choose    A: select    B / -: back";
         float hw = g.textWidth(hint, 14 * k); g.text(hint, cx - hw / 2, y0 + h - 28 * k, 14 * k, rgb(0x505050));
         float bw = g.textWidth(kBuild, 11 * k); g.text(kBuild, x0 + w - bw - 8 * k, y0 + 5 * k, 11 * k, rgb(0x707070));
     }
@@ -1000,7 +1245,57 @@ struct App {
         float t = g.textWidth("GAME OVER", 52 * k, true);
         g.text("GAME OVER", W / 2 - t / 2 + 3 * k, H / 2 - 30 * k + 3 * k, 52 * k, rgb(0x5A0F1E, (Uint8)a), true);
         g.text("GAME OVER", W / 2 - t / 2, H / 2 - 30 * k, 52 * k, rgb(0xD8DAE2, (Uint8)a), true);
+#ifdef NINJA_EL
+        { std::string sc = "Score  " + std::to_string(sam.score) + "     Wave  " + std::to_string(sam.wave);
+          float tw = g.textWidth(sc, 22 * k, true); g.text(sc, W / 2 - tw / 2, H / 2 + 40 * k, 22 * k, rgb(0xD8DAE2, (Uint8)a), true);
+          if (newHi) { const char* nh = "NEW HIGH SCORE!"; float t2 = g.textWidth(nh, 26 * k, true); g.text(nh, W / 2 - t2 / 2, H / 2 + 76 * k, 26 * k, rgb(0xE0302A, (Uint8)a), true); } }
+#endif
         if (goT > 90) g.rect(0, 0, W, H, rgb(0x000000, (Uint8)std::min(255, (goT - 90) * 3)));
+    }
+    void drawNxTitle() {                                            // the title screen: the picture, filling the screen (16:9)
+        const float k = u();
+        g.clear(rgb(0x000000));
+        if (titleAnim.ok) { float s = std::min(W / 960.0f, H / 540.0f), w = 960 * s, h = 540 * s; SDL_FRect d{(W - w) / 2, (H - h) / 2, w, h};
+            titleAnim.draw(SDL_GetTicks() / 1000.0f, d);
+#ifdef NINJA_EL
+            { std::string hs = "HIGH SCORE  " + std::to_string(hiScore); float ts = 15 * k, tw = g.textWidth(hs, ts, true), x = W / 2 - tw / 2, y = d.y + d.h * 0.945f;
+              g.text(hs, x + 2 * k, y + 2 * k, ts, rgb(0x000000, 200), true); g.text(hs, x, y, ts, rgb(0xE8E4F0), true); }
+#endif
+        }
+        else { float t = g.textWidth("QUAGMIRE 3", 52 * k, true); g.text("QUAGMIRE 3", W / 2 - t / 2, H / 2 - 60 * k, 52 * k, rgb(0xD8DAE2), true);
+               float t2 = g.textWidth("Press +", 20 * k); g.text("Press +", W / 2 - t2 / 2, H / 2 + 20 * k, 20 * k, rgb(0xD0D0D0)); }
+        const char* hint = "-  menu";
+        float hw = g.textWidth(hint, 13 * k); g.text(hint, W - hw - 18 * k, H - 26 * k, 13 * k, rgb(0xB0B0B0));
+    }
+    // The first Quagmire's start-up (CODE 2 $1DCC): on black, the "CelluSoft Presents" card, in the middle at its own
+    // size (the 640 x 480 screen's scale), fading in over 50 ticks as the fanfare starts, held 200 ticks (or until a
+    // button), fading out over 50; then the title screen.
+    static constexpr int kIntroIn = 50, kIntroHold = 200, kIntroOut = 50;
+    void drawNxIntro() {
+        if (introT == 0) Sound::playIntro();
+        introT++;
+        g.clear(rgb(0x000000));
+        int a = introT < kIntroIn ? introT * 255 / kIntroIn : introT < kIntroIn + kIntroHold ? 255 : std::max(0, (kIntroIn + kIntroHold + kIntroOut - introT) * 255 / kIntroOut);
+#ifdef NINJA_EL
+        { const float k = u(); const char* a1 = "SERENADE SOFTWARE"; const char* a2 = "presents";       // (Ninja El's card)
+          float t1 = g.textWidth(a1, 40 * k, true), t2 = g.textWidth(a2, 18 * k);
+          g.text(a1, W / 2 - t1 / 2, H / 2 - 34 * k, 40 * k, rgb(0xE8E4F0, (Uint8)a), true); g.text(a2, W / 2 - t2 / 2, H / 2 + 22 * k, 18 * k, rgb(0xA8A0C0, (Uint8)a)); }
+#else
+        if (logoTex) { float sc = std::min(W / 640.0f, H / 480.0f), w = kLogoW * sc, h = kLogoH * sc;
+            SDL_FRect d{(W - w) / 2, (H - h) / 2, w, h}; SDL_SetTextureAlphaMod(logoTex, (Uint8)a); SDL_RenderCopyF(ren, logoTex, nullptr, &d); }
+#endif
+        if (introT >= kIntroIn + kIntroHold + kIntroOut + 8) { nxMode = 0; fadeA = 255; }
+    }
+    void drawNxEnd() {                                              // after the last level
+        const float k = u(); endT++;
+        g.clear(rgb(0x000000));
+        int a = std::min(255, endT * 4);
+        float t = g.textWidth("THE END", 52 * k, true);
+        g.text("THE END", W / 2 - t / 2 + 3 * k, H / 2 - 60 * k + 3 * k, 52 * k, rgb(0x5A0F1E, (Uint8)a), true);
+        g.text("THE END", W / 2 - t / 2, H / 2 - 60 * k, 52 * k, rgb(0xD8DAE2, (Uint8)a), true);
+        char b[64]; snprintf(b, sizeof b, "Score  %ld", sam.score);
+        float t2 = g.textWidth(b, 22 * k); g.text(b, W / 2 - t2 / 2, H / 2 + 10 * k, 22 * k, rgb(0xFCF305, (Uint8)a));
+        if (endT > 90) { const char* h = "Press + for the title screen"; float t3 = g.textWidth(h, 16 * k); g.text(h, W / 2 - t3 / 2, H / 2 + 60 * k, 16 * k, rgb(0xB0B0B0)); }
     }
     void drawMenu() {                                               // the list of levels
         const float k = u();
@@ -1023,7 +1318,7 @@ struct App {
         if (n) {                                                    // the chosen level, as it will look
             SDL_FRect fr{fx, fy, kLevelW * fs_, kLevelH * fs_};
             drawField();
-            SDL_RenderCopyF(ren, look.screen, nullptr, &fr);
+            { SDL_Rect ls = look.levelSrc(); SDL_RenderCopyF(ren, look.screen, &ls, &fr); }
             g.text(L.name, fr.x, fr.y - 30 * k, 18 * k, C_TEXT, true);
             std::vector<std::string> v = notLikeSammy(L, P);
             g.text(v.empty() ? "Everything here is in Sammy" : "Has things Sammy didn't have", fr.x, fr.y + fr.h + 10 * k, 14 * k, v.empty() ? C_GOAL : C_ORANGE);
@@ -1033,25 +1328,47 @@ struct App {
     }
     void drawSwitch() {                                             // one frame of the Switch's screen
         if (++dockCheck >= 30) { dockCheck = 0; nxVideo(false); layout(); }
-        if (playing) {
+        if (playing && transPhase == 1) {                           // (between levels: the one left, blurring)
+            g.clear(rgb(0x000000)); nxDrawSnapshot((transT + 1) / (float)kBlurT, 1.0f);
+        } else if (playing) {
             g.clear(rgb(0x000000));
             drawField();                                            // (into Sammy's 640 x 480 picture)
             nxPresentLevel();
+            if (transPhase == 2) nxDrawSnapshot(1.0f, 1.0f - transT / (float)kFadeT);   // (and the new one coming through it)
             drawSign();
-            if (playFrames < 180 && !paused && !menuOpen) { float k = u(); g.text(L.name, fx + 10 * k, 8 * k, 16 * k, rgb(0xffffff, (Uint8)std::min(255, (180 - playFrames) * 2)), true); }
             if (goT > 0) drawNxGameOver();
             else if (paused) drawNxPaused();
-        } else drawMenu();
+        } else if (nxMode == 0) drawNxTitle();
+        else if (nxMode == 2) drawNxEnd();
+        else if (nxMode == 3) drawNxIntro();
+        else drawMenu();
         if (menuOpen) drawNxMenu();
         if (fadeA > 0) g.rect(0, 0, W, H, rgb(0x000000, (Uint8)fadeA));
     }
 
     // ---------- drawing ----------
     // The level is drawn at Sammy's own 640 x 480 with his art (look.cpp), then scaled up; editor marks go on top.
+    // Sammy's level box (CODE 2 $3E5A), drawn into the scenery when a level starts: "Level N  name" in Chicago 12, black,
+    // baseline at (9, 17), in a white box from (4, 4) to 13 px past the text's width, 17 high, lined in black, with an
+    // outer line in the set's colour. (Chicago isn't ours to ship, so the nearest of our fonts stands in for it.)
+    void drawLevelBox(float ox = 0, float oy = 0) {               // (ox, oy: moved, for the Switch's wider picture)
+        int n = cur + 1;                                            // (Sammy stops counting at 100; Quagmire 3 has one more)
+        std::string txt = "Level " + std::to_string(n) + "  " + L.name;
+        if (L.survival) txt = "Wave " + std::to_string(std::max(1, sam.wave)) + "    Score " + std::to_string(sam.score);   // (Ninja El)
+        const float size = 12; float w = g.textWidth(txt, size, true);
+        int right = (int)std::ceil(w) + 13;
+        SDL_Color oc = Look::levelBoxColour(L.background);
+        g.frame(ox + 3, oy + 3, right - 3 + 1, 21 - 3 + 1, Col{oc.r, oc.g, oc.b, 255});
+        g.rect(ox + 4, oy + 4, right - 4, 21 - 4, rgb(0xffffff));
+        g.frame(ox + 4, oy + 4, right - 4, 21 - 4, rgb(0x000000));
+        g.text(txt, ox + 9, oy + 17 - kAtlasAscentPx(size), size, rgb(0x000000), true);
+    }
+    static float kAtlasAscentPx(float size) { return 29.0f / 32.0f * size; }
     void drawField() {
         SDL_FRect fr{fx, fy, kLevelW * fs_, kLevelH * fs_};
         look.begin();
         look.background(L.background);
+        if (switchUI && nxMotion) look.bgMotion(L.background, SDL_GetTicks() / 1000.0f, (float)look.ox, SDL_Rect{-look.ox, 0, kLevelW + 2 * look.ox, kLevelH});   // (only the background moves: the sides too)
         for (auto& d : L.ladders) look.ladder(d);                 // (the floors go over the ladders' ends)
         for (size_t i = 0; i < L.walls.size(); i++) {                 // walls (one a lock opens is gone once it opens)
             if (playing && (i >= sam.walls.size() || !sam.walls[i].on)) continue;
@@ -1060,11 +1377,19 @@ struct App {
         for (size_t i = 0; i < L.floors.size(); i++) {
             std::vector<std::pair<float, bool>> tr;
             for (size_t k = 0; k < L.floors[i].traps.size(); k++) tr.push_back({L.floors[i].traps[k], playing && i < sam.trapOpen.size() && k < sam.trapOpen[i].size() && sam.trapOpen[i][k]});
-            look.floorTiles(L.floors[i], L.tiles, &tr);
+            look.floorTiles(L.floors[i], L.tiles, &tr, 255, &L.floors[i].trapSeen);
         }
         for (auto& b : L.bars) look.bar(b);
         for (auto& sg : L.signs) look.sign(sg);
         look.lockButtons(L.lock, playing ? &sam : nullptr);
+        if (playing && !switchUI) drawLevelBox();                   // (part of the scenery, as in Sammy: sprites go over it; the Switch puts it nearer its screen's corner)
+        for (size_t i = 0; i < L.wheels.size(); i++) {               // (Quagmire 3) carousels: hub and spokes, then the platforms
+            std::vector<SDL_Point> ends;
+            if (playing) { for (auto& d : sam.lifts) if (d.wheel == (int)i) ends.push_back(SDL_Point{(d.r.l + d.r.r) / 2, (d.r.t + d.r.b) / 2}); }
+            else for (int k = 0; k < L.wheels[i].arms; k++) { QR b; wheelArm(L.wheels[i], k, (float)L.wheels[i].start, b); ends.push_back(SDL_Point{(b.l + b.r) / 2, (b.t + b.b) / 2}); }
+            look.wheel(L.wheels[i], ends);
+            if (!playing) for (int k = 0; k < L.wheels[i].arms; k++) { QR b; wheelArm(L.wheels[i], k, (float)L.wheels[i].start, b); look.lift(b, L.wheels[i].wide, L.tiles); }
+        }
         if (playing) { for (auto& d : sam.lifts) if (d.on) look.lift(d.r, d.wide, L.tiles); }
         else for (size_t i = 0; i < L.lifts.size(); i++) look.lift(liftBox(L.lifts[i]), L.lifts[i].wide, L.tiles, (Uint8)((int)i == L.lock.liftT && L.lock.on ? 110 : 255));
         look.startDome(L); look.exitDome(L);
@@ -1078,12 +1403,25 @@ struct App {
                            look.sammy(t, a); look.arm(t); look.rocks(t); }
                        if (!sam.twins.empty()) look.tint(0); }
         else { std::vector<Plat> pl = levelPlats(L); for (auto& e : L.enemies) look.enemy(e, pl); look.sammyStanding(L.start.x, Look::floorTop(L, L.start.x, L.start.y, 400), 255); }
+        if (playing && L.acid.on && sam.acidY < kLevelH) {             // (Quagmire 3) the rising acid: bubbling green, a rippling top
+            float y = sam.acidY; double t = sam.t;
+            const int ox = look.ox;                                     // (on the Switch the acid spans the sides too)
+            g.rect(0, y, kLevelW + 2 * ox, kLevelH - y, rgb(0x2e8f2a, 175));
+            for (int x = -ox; x < kLevelW + ox; x += 6) {
+                float y1 = y + 1.6f * (float)std::sin((x + t * 3) * 0.09), y2 = y + 1.6f * (float)std::sin((x + 6 + t * 3) * 0.09);
+                g.line((float)(x + ox), y1, (float)(x + ox) + 6, y2, 2.5f, rgb(0xa8ff6a, 230), false); }
+            for (int i = 0; i < 14; i++) {                              // bubbles, rising to the top
+                float depth = kLevelH - y - 8; if (depth < 6) break;
+                float bx = (float)((i * 97 + (int)(t * 0.7) * (i % 3 + 1)) % kLevelW);
+                float by = y + 6 + depth - std::fmod((float)(t * (1.5 + i % 4) + i * 53), depth);
+                g.circle(bx + look.ox, by, 1.5f + (i % 3), rgb(0xc8ff9a, 150)); }
+        }
         look.hud(playing ? &sam : nullptr);
         { char b[16]; snprintf(b, sizeof b, "%ld", playing ? sam.score : 0L);          // Sammy: the score at (554, 428), size 18, yellow
-          g.text(b, 554, 428 - 17, 18, rgb(0xFCF305)); }
+          g.text(b, 554 + look.ox, 428 - 17, 18, rgb(0xFCF305)); }
         look.end(); g.updateScale(win);
         if (switchUI) return;                                   // (the Switch puts the picture on the screen itself: nxPresentLevel)
-        SDL_RenderCopyF(ren, look.screen, nullptr, &fr);
+        { SDL_Rect ls = look.levelSrc(); SDL_RenderCopyF(ren, look.screen, &ls, &fr); }
         g.clip(&fr);
         // last run's path
         const auto& tr = playing ? sam.trail : lastTrail;
@@ -1096,6 +1434,13 @@ struct App {
             }
             for (auto& p : L.pads) { std::string n = std::to_string(p.pair); float w = g.textWidth(n, 12, true) + 8;
                 g.roundRect(sx(p.p.x) - w / 2, sy(p.p.y - 12) - 20, w, 16, 4, rgb(0x2a1840, 220)); g.text(n, sx(p.p.x) - w / 2 + 4, sy(p.p.y - 12) - 19, 12, C_TEXT, true); }
+            if (L.acid.on) {                                          // the rising acid: where it starts (and the pool below), where it stops
+                bool s0 = sel.k == Sel::ACID && sel.p == 0, s1 = sel.k == Sel::ACID && sel.p == 1;
+                g.rect(sx(0), sy(L.acid.start), kLevelW * fs_, std::max(0.0f, sy(kLevelH) - sy(L.acid.start)), rgb(0x2e8f2a, 90));
+                g.dashed(sx(0), sy(L.acid.start), sx(kLevelW), sy(L.acid.start), s0 ? 3.0f : 2.0f, rgb(0x8be35a, s0 ? 255 : 170));
+                g.dashed(sx(0), sy(L.acid.stop), sx(kLevelW), sy(L.acid.stop), s1 ? 3.0f : 2.0f, rgb(0x8be35a, s1 ? 255 : 170), 3, 6);
+                g.text("acid starts here", sx(6), sy(L.acid.start) - 16, 12, rgb(0x8be35a));
+                g.text("acid stops here", sx(6), sy(L.acid.stop) - 16, 12, rgb(0x8be35a)); }
             // selection and hover
             if (sel.k == Sel::FLOOR || sel.k == Sel::POINT) { auto& f = L.floors[sel.i]; Col c = C_YELLOW; c.a = 90;
                 for (size_t i = 0; i + 1 < f.pts.size(); i++) g.line(sx(f.pts[i].x), sy(f.pts[i].y) + 2 * fs_, sx(f.pts[i + 1].x), sy(f.pts[i + 1].y) + 2 * fs_, 8 * fs_, c);
@@ -1114,7 +1459,7 @@ struct App {
                 if (sel.k == Sel::LOCK) { Col c = C_CYAN; c.a = 200; float lx = (a.l + b2.r) / 2.0f, ly = a.b;
                     if (L.lock.liftT >= 0 && L.lock.liftT < (int)L.lifts.size()) { QR q = liftBox(L.lifts[L.lock.liftT]); g.dashed(sx(lx), sy(ly), sx((q.l + q.r) / 2.0f), sy(q.t), 1.5f, c, 5, 4); }
                     if (L.lock.wallT >= 0 && L.lock.wallT < (int)L.walls.size()) { auto& d = L.walls[L.lock.wallT]; g.dashed(sx(lx), sy(ly), sx(d.x + 4), sy(d.top), 1.5f, c, 5, 4); } } }
-            for (auto& f : L.floors) for (float tx : f.traps) { float y; if (floorYAt(f, tx + 9, y)) g.frame(sx(tx), sy(y) - 2, 18 * fs_, 4 + 8 * fs_, rgb(0xffb000, 160), 1.5f); }
+            for (auto& f : L.floors) for (size_t k = 0; k < f.traps.size(); k++) { float tx = f.traps[k], y; if (floorYAt(f, tx + 9, y)) g.frame(sx(tx), sy(y) - 2, 18 * fs_, 4 + 8 * fs_, f.seen(k) ? rgb(0x7ee08a, 200) : rgb(0xffb000, 160), f.seen(k) ? 2.5f : 1.5f); }
             for (size_t i = 0; i < L.enemies.size(); i++) {                // red birds: show the walk
                 const Enemy& e = L.enemies[i]; if (e.type != 3) continue;
                 float dir = enemyFacesRight(e) ? 1.0f : -1.0f, len = (e.wA - 1) * 8.0f + 1, cx = e.x + 15.5f, y = e.y + 30;
@@ -1142,6 +1487,13 @@ struct App {
             for (int i = 0; i < (int)L.ladders.size(); i++) if ((sel.k == Sel::LADDER && sel.i == i) || (hov.k == Sel::LADDER && hov.i == i)) {
                 const Ladder& d = L.ladders[i];
                 g.frame(sx(d.x) - 3, sy(d.yTop) - 3, 24 * fs_, (d.yBot - d.yTop) * fs_ + 6, sel.k == Sel::LADDER && sel.i == i ? C_SEL : (tool == T_ERASE ? C_RED : C_YELLOW), 2);
+            }
+            for (int i = 0; i < (int)L.wheels.size(); i++) {                // (carousels: the circle they go round, the hub ringed)
+                const Wheel& c = L.wheels[i]; bool on = sel.k == Sel::WHEEL && sel.i == i, ho = hov.k == Sel::WHEEL && hov.i == i;
+                Col cc = C_CYAN; cc.a = on ? 230 : 110;
+                for (int s2 = 0; s2 < 48; s2 += 2) { float a0 = s2 * 6.2831853f / 48, a1 = (s2 + 1) * 6.2831853f / 48;
+                    g.dashed(sx(c.x + c.radius * std::cos(a0)), sy(c.y + c.radius * std::sin(a0)), sx(c.x + c.radius * std::cos(a1)), sy(c.y + c.radius * std::sin(a1)), 1.5f, cc); }
+                if (on || ho) g.ring(sx(c.x), sy(c.y), 12 * fs_, 2, on ? C_SEL : (tool == T_ERASE ? C_RED : C_YELLOW));
             }
             for (int i = 0; i < (int)L.lifts.size(); i++) {                 // lifts: where they go to and fro
                 const Lift& d = L.lifts[i]; QR b = liftBox(d); bool on = sel.k == Sel::LIFT && sel.i == i, ho = hov.k == Sel::LIFT && hov.i == i;
@@ -1211,7 +1563,7 @@ struct App {
             return;
         }
         g.text("TOOLS", x, y, 11, C_MUTED, true); y += 18;
-        Col sw[T_COUNT] = {{0, 0, 0, 0}, C_FLOOR, C_YELLOW, C_GOAL, C_MUTED, rgb(0xb4bccb), rgb(0x9aa3b5), rgb(0xdd0806), rgb(0x7a5a3a), C_CYAN, C_ORANGE, C_CYAN, C_ORANGE, C_PAD, C_RED, {0, 0, 0, 0}};
+        Col sw[T_COUNT] = {{0, 0, 0, 0}, C_FLOOR, C_YELLOW, C_GOAL, C_MUTED, rgb(0xb4bccb), rgb(0x9aa3b5), rgb(0xdd0806), rgb(0x7a5a3a), C_CYAN, C_ORANGE, C_CYAN, C_ORANGE, C_PAD, C_RED, rgb(0xc8c8d0), {0, 0, 0, 0}};
         float hw = (w - 8) / 2;
         int col = 0;                                            // (the boost item only with momentum on)
         for (int t = 0; t < T_COUNT; t++) { if (t == T_BOOST && !P.momentum) continue; button(x + col * (hw + 8), y, hw, 28, B_TOOL0 + t, kToolName[t], tool == t, kToolKey[t], sw[t]); if (col) y += 32; col ^= 1; }
@@ -1285,8 +1637,15 @@ struct App {
         if (sel.k == Sel::WALL) { const Wall& d = L.walls[sel.i]; char b[96];
             g.text("SELECTED WALL", x, y, 11, C_MUTED, true); y += 18;
             g.text(d.style ? "Pillar (rocks break on it)" : "Rail (rocks pass through it)", x, y, 14, C_TEXT, true); y += 20;
+            if (d.lock) { g.text(d.lock == 1 ? "Locked: a key opens it" : "Target gate: opens when every target is lit", x, y, 12, C_YELLOW); y += 18; }
             snprintf(b, sizeof b, "From %d down to %d   (- / =)", (int)d.top, (int)d.bot); g.text(b, x, y, 12, C_TEXT); y += 18;
-            g.text("X: pillar / rail. Sammy can't roll or fly through it.", x, y, 12, C_MUTED); y += 24; }
+            g.text("X: pillar / rail. Shift+X: plain / locked / target gate.", x, y, 12, C_MUTED); y += 24; }
+        if (sel.k == Sel::WHEEL) { const Wheel& c = L.wheels[sel.i]; char b[128];
+            g.text("SELECTED CAROUSEL", x, y, 11, C_MUTED, true); y += 18;
+            snprintf(b, sizeof b, "%d arms, %s platforms", c.arms, c.wide ? "wide" : "narrow"); g.text(b, x, y, 14, C_TEXT, true); y += 20;
+            snprintf(b, sizeof b, "Size %d px out   (- / =)   Arms (Shift - / =)", c.radius); g.text(b, x, y, 12, C_TEXT); y += 18;
+            snprintf(b, sizeof b, "%d degrees a second, %s   (9 / 0)", std::abs(c.speed), c.speed >= 0 ? "clockwise" : "anticlockwise"); g.text(b, x, y, 12, C_TEXT); y += 18;
+            g.text("X: the other way    Z: wide / narrow. The hub and spokes don't collide.", x, y, 12, C_MUTED); y += 24; }
         if (sel.k == Sel::BAR) { const Bar& b = L.bars[sel.i]; char s[96];
             g.text("SELECTED BAR", x, y, 11, C_MUTED, true); y += 18;
             snprintf(s, sizeof s, "%d px long at height %d   (- / =)", (int)(b.r - b.l), (int)b.y); g.text(s, x, y, 12, C_TEXT); y += 18;
@@ -1295,6 +1654,11 @@ struct App {
             g.text("SELECTED SIGN", x, y, 11, C_MUTED, true); y += 18;
             g.textWrap(sg.text, x, y, w, 13, C_TEXT); y += 38;
             g.text("R: edit the message    9 / 0: colour", x, y, 12, C_MUTED); y += 24; }
+        if (sel.k == Sel::ACID) { char b[128];
+            g.text("RISING ACID", x, y, 11, C_MUTED, true); y += 18;
+            snprintf(b, sizeof b, "Starts rising after %d s   (9 / 0)", L.acid.delay); g.text(b, x, y, 12, C_TEXT); y += 18;
+            snprintf(b, sizeof b, "Rises %d px a second   (- / =)", L.acid.speed); g.text(b, x, y, 12, C_TEXT); y += 18;
+            g.textWrap("Drag its lines: where it starts, where it stops. It kills Sammy (even invincible) and the red and blue robots, and drops back when he loses a life.", x, y, w, 12, C_MUTED); y += 58; }
         if (sel.k == Sel::LOCK) { const Lock& k = L.lock; char b[128];
             g.text("SELECTED CODE LOCK", x, y, 11, C_MUTED, true); y += 18;
             snprintf(b, sizeof b, "%d buttons (9 / 0), a code of %d presses (- / =)", (int)k.colours.size(), k.len); g.text(b, x, y, 12, C_TEXT); y += 18;
@@ -1311,7 +1675,8 @@ struct App {
         button(x, y, hw, 28, B_PREV, "< Prev", false, "["); button(x + hw + 8, y, hw, 28, B_NEXT, "Next >", false, "]"); y += 34;
         button(x, y, hw, 28, B_SAVE, "Save", false, "Cmd S"); button(x + hw + 8, y, hw, 28, B_NEW, "New", false, "Cmd N"); y += 34;
         button(x, y, hw, 28, B_RENAME, "Rename", false, "R"); button(x + hw + 8, y, hw, 28, B_HELP, "Help", help, "H"); y += 34;
-        button(x, y, hw, 28, B_BG, "Background " + std::to_string(L.background), false, "K"); button(x + hw + 8, y, hw, 28, B_TILES, "Platforms " + std::to_string(L.tiles), false, "Y"); y += 40;
+        button(x, y, hw, 28, B_BG, "Background " + std::to_string(L.background), false, "K"); button(x + hw + 8, y, hw, 28, B_TILES, "Platforms " + std::to_string(L.tiles), false, "Y"); y += 34;
+        button(x, y, hw, 28, B_ACID, L.acid.on ? "Acid: on" : "Acid: off", L.acid.on); y += 40;
         {   // what in this level Sammy itself couldn't have (then it can't play exactly as it would in Sammy)
             std::vector<std::string> v = notLikeSammy(L, P);
             g.text("AS IN SAMMY?", x, y, 11, C_MUTED, true); y += 18;
@@ -1370,6 +1735,12 @@ struct App {
         }
         if (help && !playing) drawHelp();
     }
+    // a sign's words, with [rotor], [action] and [up] put in as this machine's buttons (the Switch has its own layout)
+    std::string signWords(std::string t) const {
+        const char* sub[][3] = {{"[rotor]", "L3 (press the left stick)", "Q"}, {"[action]", "X", "Q"}, {"[up]", "Up", "W"}};
+        for (auto& r : sub) for (size_t p; (p = t.find(r[0])) != std::string::npos;) t.replace(p, std::strlen(r[0]), switchUI ? r[1] : r[2]);
+        return t;
+    }
     void drawSign() {
         if (quizUp()) {                                                     // a white twin's question, in a sign's box (the game waits)
             std::vector<std::string> parts = quizParts(L.enemies[sam.signNow - kQuizBase]);
@@ -1391,7 +1762,7 @@ struct App {
             return;
         }
         if (playing && sam.signNow >= 0 && sam.signNow < (int)L.signs.size()) {   // a sign's message (the game waits)
-            std::string tx = L.signs[sam.signNow].text; for (auto& c : tx) if (c == '|') c = '\n';
+            std::string tx = signWords(L.signs[sam.signNow].text); for (auto& c : tx) if (c == '|') c = '\n';
             float w = std::min(460.0f, kLevelW * fs_ - 40), x0 = fx + (kLevelW * fs_ - w) / 2, y0 = fy + kLevelH * fs_ * 0.28f;
             std::vector<std::string> lines; { std::string cur; for (char c : tx) { if (c == '\n') { lines.push_back(cur); cur.clear(); } else cur += c; } lines.push_back(cur); }
             float h = 64; for (auto& ln : lines) h += 20 * std::max(1.0f, std::ceil(g.textWidth(ln, 15) / (w - 32)));
@@ -1422,7 +1793,11 @@ struct App {
     }
     void draw() {
         layout(); g.updateScale(win);
-        if (switchUI) { drawSwitch(); SDL_RenderPresent(ren); return; }
+        if (switchUI) {
+            // (Quagmire 3) the title theme on the title screen and its menus; starting a game (or leaving the title
+            // any other way) fades it slowly out
+            Sound::music(!playing && (nxMode == 0 || nxMode == 1) ? Sound::kMusicTitle : Sound::kMusicNone, 4.0f, 0.3f);
+            drawSwitch(); SDL_RenderPresent(ren); return; }
         if (playing) {                                          // just the game, on black
             buttons.clear();                                    // (no panel buttons while playing)
             g.clear(rgb(0x000000));
@@ -1467,7 +1842,7 @@ struct App {
                 std::string f; ls >> f; draw();
                 SDL_SetRenderTarget(ren, look.screen);
                 SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, kLevelW, kLevelH, 32, SDL_PIXELFORMAT_ARGB8888);
-                SDL_RenderReadPixels(ren, nullptr, SDL_PIXELFORMAT_ARGB8888, s->pixels, s->pitch); SDL_SaveBMP(s, f.c_str()); SDL_FreeSurface(s);
+                { SDL_Rect ls = look.levelSrc(); SDL_RenderReadPixels(ren, &ls, SDL_PIXELFORMAT_ARGB8888, s->pixels, s->pitch); } SDL_SaveBMP(s, f.c_str()); SDL_FreeSurface(s);
                 SDL_SetRenderTarget(ren, nullptr);
             } else if (c == "things") { for (auto& e : L.enemies) printf("enemy %d at %.0f,%.0f\n", e.type, e.x, e.y); for (auto& it : L.items) { QR b = itemBox(it); printf("item %s box %d %d %d %d\n", itemLabel(it.type), b.l, b.t, b.r, b.b); }
                 for (auto& f : sam.foes) printf("foe %d r %d %d %d %d\n", f.type, f.r.l, f.r.t, f.r.r, f.r.b); fflush(stdout);
@@ -1490,7 +1865,7 @@ struct App {
 #ifdef __SWITCH__
         nxVideo(true);
 #else
-        win = SDL_CreateWindow("Quagmire 3", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1280, switchUI ? 720 : 800, SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
+        win = SDL_CreateWindow(GAME_NAME, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1280, switchUI ? 720 : 800, SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
 #endif
         if (!win) { fprintf(stderr, "window: %s\n", SDL_GetError()); return 1; }
         if (!switchUI) SDL_SetWindowMinimumSize(win, 900, 620);
@@ -1498,6 +1873,10 @@ struct App {
         if (!ren) ren = SDL_CreateRenderer(win, -1, std::getenv("Q3_SCRIPT") ? SDL_RENDERER_SOFTWARE : (SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC));
         if (!ren) ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
         if (!ren || !g.init(ren, win) || !look.init(ren)) { fprintf(stderr, "renderer: %s\n", SDL_GetError()); return 1; }
+        if (switchUI) look.setWide(kSideX);                              // (the level drawn 16:9: what goes past its edge is seen)
+#ifndef NINJA_EL
+        if (switchUI) { gPlayL = -kSideX; gPlayR = kLevelW + kSideX; }  // (and all of it played: Sammy, his rocks and the enemies
+#endif                                                                  //  go right out to the screen's edges)
         // folders: Documents/Quagmire 3/Levels, filled with the sample levels the first time
         home = homeDir(); levelDir = home / "Levels"; paramsPath = home / "physics.txt";
         std::error_code ec; fs::create_directories(levelDir, ec);
@@ -1534,7 +1913,11 @@ struct App {
         if (files.empty()) newLevel();
         loadParams();
         openLevel(0);
-        if (switchUI) nxLoadSettings();
+        if (switchUI) {
+            nxLoadSettings(); nxLoadHi();
+            for (int i = 0; i < kCampaignCount; i++) campFiles.push_back(fs::path(std::string("campaign:") + kCampaign[i].name));   // (inside the program)
+            nxLoadProgress(); nxMakeTitle();
+        }
         if (switchUI) { for (int i = 0; i < SDL_NumJoysticks() && !joy; i++) joy = SDL_JoystickOpen(i); }   // (the Switch: raw Joy-Con buttons)
         else for (int i = 0; i < SDL_NumJoysticks(); i++) if (SDL_IsGameController(i)) { pad = SDL_GameControllerOpen(i); break; }
 
@@ -1567,6 +1950,7 @@ struct App {
                     if (playing && e.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX) { held.left = e.caxis.value < -16000; held.right = e.caxis.value > 16000; }
                     if (playing && e.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) { held.up = e.caxis.value < -20000; held.down = e.caxis.value > 20000; }
                     if (playing && e.caxis.axis == SDL_CONTROLLER_AXIS_RIGHTY) padStickY = e.caxis.value / 32767.0f;
+                    if (playing && e.caxis.axis == SDL_CONTROLLER_AXIS_RIGHTX) padStickX = e.caxis.value / 32767.0f;
                     if (playing && e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT && e.caxis.value > 16000 && !trigHeld) { fireQ = true; } if (e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) trigHeld = e.caxis.value > 16000;
                     break;
                 default: break;
