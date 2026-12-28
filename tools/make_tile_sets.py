@@ -173,6 +173,19 @@ def sprites(S):
             legs = y % 40 >= 24 and c in ((238, 238, 232), (135, 137, 139))      # (his legs dark, so he reads as gold-clad)
             n[y, x, :3] = ((58, 46, 30) if c == (238, 238, 232) else (30, 24, 16)) if legs else m[c]
     out.append(('ninjag', 'the gold ninja (the ninja, recoloured)', n))
+    # Hum-Bot: the first Quagmire's robot (its sheet is laid out frame for frame as Sammy's) and its lives icon, its yellow
+    # border rusty red as Quagmire 3's (tools/art: the first Quagmire's pictures 137 and 132, with their masks)
+    from PIL import Image
+    import os
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'art')
+    hb = np.array(Image.open(os.path.join(here, 'humbot_robot.png')).convert('RGBA'), np.uint8)
+    hb[hb[:, :, 3] == 0] = 0
+    out.append(('hbot', 'Hum-Bot, the first Quagmire\'s robot', hb))
+    mi = np.array(Image.open(os.path.join(here, 'humbot_misc.png')).convert('RGBA'), np.uint8)[0:32, 4:29].copy()
+    mi[mi[:, :, 3] == 0] = 0
+    yellow = (mi[:, :, 0] > 200) & (mi[:, :, 1] > 200) & (mi[:, :, 2] < 80) & (mi[:, :, 3] > 0)
+    mi[yellow, 0], mi[yellow, 1], mi[yellow, 2] = 168, 58, 36
+    out.append(('hbicon', 'Hum-Bot in the lives counter', mi))
     return out
 
 if __name__ == '__main__':
@@ -194,7 +207,7 @@ if __name__ == '__main__':
     block.append('// (tile sets end)')
     i = t.index('static const ArtSheet kQuagArtSheets[]'); t = t[:i] + '\n'.join(block) + '\n' + t[i:]
     m = re.search(r'static const ArtSheet kQuagArtSheets\[\] = \{(.*?)\};\nstatic const int kQuagArtCount = (\d+);', t, re.S)
-    ents = [e for e in re.findall(r'\{"\w+",[^}]*\}', m[1]) if not re.match(r'\{"(tiles\d+|key|padlock|hub|target|ninjag)"', e)]
+    ents = [e for e in re.findall(r'\{"\w+",[^}]*\}', m[1]) if not re.match(r'\{"(tiles\d+|key|padlock|hub|target|ninjag|hbot|hbicon)"', e)]
     for nm, label, a in made: ents.append('{"%s", %d, %d, kQuagArt_%s, %du}' % (nm, a.shape[1], a.shape[0], nm, len(rle(a))))
     t = t[:m.start()] + 'static const ArtSheet kQuagArtSheets[] = { ' + ',\n    '.join(ents) + ' };\nstatic const int kQuagArtCount = %d;' % len(ents) + t[m.end():]
     open(OUT, 'w').write(t)
