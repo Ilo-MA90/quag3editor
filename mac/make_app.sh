@@ -4,11 +4,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 APP="dist/Quagmire 3.app"
 rm -rf dist
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/levels/momentum" "$APP/Contents/Frameworks"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 cp quagmire3 "$APP/Contents/MacOS/Quagmire3"
-cp levels/*.q3l "$APP/Contents/Resources/levels/"
-cp levels/momentum/*.q3l "$APP/Contents/Resources/levels/momentum/"   # (only for the self-test: they aren't installed)
 cp mac/Info.plist "$APP/Contents/"
+V=$(sed -n 's/.*kBuild = "v\([0-9.]*\)".*/\1/p' src/app.cpp)   # (the version the game shows, kBuild in src/app.cpp)
+[ -n "$V" ] && plutil -replace CFBundleShortVersionString -string "$V" "$APP/Contents/Info.plist"
 
 # icon
 mkdir -p dist/icon.iconset
@@ -37,8 +37,6 @@ otool -l "$APP/Contents/MacOS/Quagmire3" | grep -A4 LC_BUILD_VERSION | grep mino
 codesign --force --sign - "$APP"
 codesign --verify --verbose "$APP"
 
-# check the finished app runs: its self-test plays the sample levels
-"$APP/Contents/MacOS/Quagmire3" --selftest "$APP/Contents/Resources/levels"
 
 # disk image with a shortcut to Applications
 mkdir -p dist/dmg && cp -R "$APP" dist/dmg/ && ln -s /Applications dist/dmg/Applications

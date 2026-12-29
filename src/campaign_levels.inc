@@ -1,4 +1,4 @@
-// Quagmire 3: the game's own 100 levels, inside the program (the Switch plays them in order).
+// Quagmire 3: the game's own levels, inside the program (the Switch plays them in order), and the training levels (900 up).
 // Made from the campaign folder by tools/make_campaign.py; each is a level file, as the editor saves it.
 struct CampaignLevel { const char* name; const char* text; };
 static const CampaignLevel kCampaign[] = {
@@ -61,7 +61,8 @@ tiles 5
 start 299 307
 exit 137 277
 floor 112,319 312,319
-item ammo5 233 316
+item ammo10 233 312
+item scope 268 312
 wall 213 285 319 pillar targets
 enemy 34 454 322 right 0 0
 enemy 34 453 261 right 0 0
@@ -2017,3 +2018,189 @@ bar 232 388 254
 )Q3L"},
 };
 static const int kCampaignCount = 101;
+static const CampaignLevel kTraining[] = {
+  {"900", R"Q3L(quagmire3-level 1
+name Portal to Portal
+background 48
+tiles 5
+start 160 300
+exit 480 300
+floor 110,300 530,300
+sign 184 300 4 Welcome to training!|Your goal is to reach the exit.|Roll with [move]. Stop under the exit and press [action] to beam out.
+)Q3L"},
+  {"901", R"Q3L(quagmire3-level 1
+name Jumping
+background 48
+tiles 5
+start 70 300
+exit 570 300
+floor 30,300 200,300
+floor 240,300 380,300
+floor 430,300 610,300
+floor 20,370 620,370
+ladder 48 300 370
+sign 94 300 4 Roll and press [jump] to leap forward. Standing still, you jump straight up.|Practise your jumping in this safe environment!
+)Q3L"},
+  {"902", R"Q3L(quagmire3-level 1
+name Ladders
+background 48
+tiles 5
+start 100 370
+exit 520 250
+floor 60,370 580,370
+floor 260,250 580,250
+ladder 300 250 370
+sign 124 370 4 Hold [up] to climb a ladder, and [down] to climb down.|Let go part way and you'll drop.
+)Q3L"},
+  {"903", R"Q3L(quagmire3-level 1
+name Mind the Drop
+background 48
+tiles 5
+start 70 200
+exit 570 370
+floor 30,200 250,200
+floor 30,370 610,370
+ladder 60 200 370
+sign 94 200 4 The red bar on the status bar is your health.|Falls can hurt, especially from great heights, so be careful!
+)Q3L"},
+  {"904", R"Q3L(quagmire3-level 1
+name Picking Things Up
+background 48
+tiles 5
+start 60 300
+exit 580 300
+floor 20,300 620,300
+item fullhealth 160 293
+item health 300 293
+item poison 360 293
+item ammo5 470 297
+sign 84 300 4 To pick something up, stand still right over it and press [action].|Not all bottles are healthy!
+sign 430 300 5 Rocks are your ammo. The dots on the status bar show how many you have (10 at most).
+)Q3L"},
+  {"905", R"Q3L(quagmire3-level 1
+name Lifts
+background 47
+start 180 300
+exit 520 232
+floor 150,300 250,300
+floor 364,302 440,302
+floor 472,232 560,232
+floor 140,370 570,370
+ladder 160 300 370
+lift 300 301 across narrow 1 254 360
+lift 456 280 updown narrow 1 231 330
+sign 204 300 4 Roll, jump or drop onto a lift, then stand still and it'll carry you.
+)Q3L"},
+  {"906", R"Q3L(quagmire3-level 1
+name Bars
+background 47
+start 70 300
+exit 570 300
+floor 30,300 200,300
+floor 440,300 610,300
+floor 20,370 620,370
+ladder 48 300 370
+bar 120 520 245
+sign 94 300 4 Jump, then press [action] in the air to grab the bar.|[move] moves you along it, and [jump] lets go.
+)Q3L"},
+  {"907", R"Q3L(quagmire3-level 1
+name Throwing
+background 47
+start 70 300
+exit 590 300
+floor 30,300 610,300
+wall 545 200 300 pillar targets
+sign 94 300 4 [throw] fires a rock, and [aim] aims it higher or lower.|Hit all three targets to open the gate.
+enemy 34 155 193 right 0 0
+enemy 34 263 276 right 0 0
+enemy 34 125 270 right 0 0
+)Q3L"},
+  {"908", R"Q3L(quagmire3-level 1
+name Shot Power
+background 47
+start 60 370
+exit 600 370
+floor 20,370 620,370
+item scope 60 363
+wall 575 270 370 pillar targets
+sign 84 370 4 Pick up the scope with [action]: its red dots show where your rock will go.|Push [power] forward to throw further, or back to throw shorter. Hit all three targets!
+enemy 34 154 344 right 0 0
+enemy 34 253 346 right 0 0
+enemy 34 388 346 right 0 0
+)Q3L"},
+  {"909", R"Q3L(quagmire3-level 1
+name Meanies
+background 47
+start 60 300
+exit 590 300
+floor 20,300 620,300
+floor 380,170 520,170
+sign 84 300 4 Touching most creatures hurts. Some can be destroyed; others only stunned.|A rock stuns this red bird for a few seconds. Hit it, then roll past!
+sign 350 300 5 One rock destroys a bat. Get too close and it'll swoop at you and drain your health.
+enemy 3 230 273 left 1 10
+enemy 7 460 176 right 1 1
+)Q3L"},
+  {"910", R"Q3L(quagmire3-level 1
+name Lock and Key
+background 50
+tiles 3
+start 60 300
+exit 590 300
+floor 20,300 620,300
+item key 220 293
+wall 460 190 300 pillar locked
+sign 84 300 4 Pick up the key with [action], then roll into the locked wall to open it.|Each key opens one wall.
+)Q3L"},
+  {"911", R"Q3L(quagmire3-level 1
+name The Code Lock
+background 50
+tiles 3
+start 60 300
+exit 590 300
+floor 20,300 620,300
+wall 470 190 300 pillar
+sign 84 300 4 Press the buttons with [action] in the right order to open the wall.|The code changes every time, so experiment!
+lock 250 300 2 2 1,2 wall 1
+)Q3L"},
+  {"912", R"Q3L(quagmire3-level 1
+name The Rotor
+background 50
+tiles 3
+start 60 300
+exit 570 160
+floor 20,300 260,300
+floor 470,160 620,160
+floor 20,370 620,370
+item fuel 170 295
+ladder 40 300 370
+sign 84 300 4 Your rotor runs on fuel: grab the can first.|[rotor] puts it out, [up] and [down] fly you, and [rotor] again puts it away.
+)Q3L"},
+  {"913", R"Q3L(quagmire3-level 1
+name Traps
+background 50
+tiles 3
+start 60 250
+exit 590 250
+floor 20,250 620,250 trap=180:seen
+floor 20,370 620,370
+ladder 40 250 370
+sign 84 250 4 Watch out for trapdoors! They drop open when you roll onto them, so jump over.|Some are hidden, so keep your eyes peeled.
+sign 290 250 5 Spikes spring up on a timer and are deadly. Wait for them to drop, then go!
+sign 430 250 5 Mines explode when touched. Destroy this one with a rock from a safe distance.
+enemy 8 350 247 right 10 25
+enemy 9 530 245 right 1 0
+)Q3L"},
+  {"914", R"Q3L(quagmire3-level 1
+name Teleporters
+background 50
+tiles 3
+start 60 300
+exit 580 140
+floor 20,300 260,300
+floor 420,140 620,140
+pad 1 200 300
+pad 1 470 140
+sign 84 300 4 Teleporters come in pairs. Stand under one and press [action] to beam across.
+)Q3L"},
+};
+static const int kTrainingCount = 15;

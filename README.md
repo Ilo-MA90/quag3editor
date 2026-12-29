@@ -157,7 +157,7 @@ stride lands while it shuffles in, and a call with each kick or chop. Struck, it
 
 ## Lock sounds, mines and the top aim (Quagmire 3's own)
 
-Three recorded sounds (src/lock_sounds.inc, 24 kHz, played like the ninja's): 485 when a code lock's code goes in right
+Three recorded sounds (src/lock_sounds.inc, 24 kHz, played like the ninja's): 485, a jingle, when a code lock's code goes in right
 or a target gate opens (Sammy played 431 for the code), 486 when Sammy picks up a key, 487 when a key opens its wall
 (Params::lockFx). Every mine kills (Params::mineKills; Sammy's small mine halved his health). The aim stops at band 2,
 straight up: Sammy's band 1, past it, leaned forward again, so the stick's top was a little off vertical.
@@ -191,6 +191,66 @@ The Switch menu's **Character** goes round Sammy 2026 (Quagmire 3's colours, the
 colours) and Hum-Bot (the first Quagmire's grey robot: its sheet, tools/art/humbot_robot.png, is laid out frame for
 frame as Sammy's, so it plays the same). It changes his frames, his raised arm and the lives counter's icon; it is kept
 with the other settings. The twins and the blue hunter look as they always have.
+
+## The sniper rifle and the scope (Quagmire 3's own)
+
+Two items (`item sniper x y`, `item scope x y`; in the editor's Items palette), each kept until Sammy goes through to the
+next level (losing a life keeps them), each shown on the status bar beside the keys:
+- **Sniper rifle**: his rocks fly straight, half as fast again, until they meet something or leave the play area; a red
+  laser sight shows the line, to the first pillar, solid floor or enemy in its way.
+- **Scope**: a dotted red line shows the path his next rock would take (its arc, with shot power), to the first thing
+  in its way; its dots march out from his hand along it, again and again. With both, the sniper's laser (bright pulses
+  run out along it).
+- With the sniper, a long gun-metal barrel shows on his arm while it is up, and his rocks leave from its muzzle, so the
+  laser runs on from the barrel. The right stick (the pointer on the Mac) aims at any angle all the way round, and Sammy
+  turns to face it; without it, the stick's left/right still sets shot power, which the scope's arc follows.
+- The laser and the scope line show only while his arm is up to throw: not while rolling, and not with no rocks left.
+
+## 10 rocks (Quagmire 3's own)
+
+`item ammo10 x y`: 10 rocks to throw, as ammo 5 gives 5 (Quagmire 3 carries 10 at most, so it's a full load), and drawn as ammo 5's pile of rocks. In
+the editor's Items palette as "ammo 10". Level 5 (Firearms Training) has it, and the scope.
+
+## Steam Deck
+
+The Steam Deck build is the Switch's game for Linux: `-DQ3_DECK`, built on Linux against SDL2 (the Deck provides it),
+e.g. `g++ -O2 -std=c++17 -DQ3_DECK src/app.cpp src/gfx.cpp src/look.cpp src/world.cpp src/sammy.cpp src/enemies.cpp
+src/selftest.cpp src/sound.cpp src/original.cpp -o quagmire3 -lSDL2 -static-libstdc++ -static-libgcc` (it needs glibc
+2.38 or newer). It runs full screen (`Q3_WINDOWED=1` for a window), with the Switch's title, menus and campaign. The
+controls are read every frame as a game controller and turned into the Switch's buttons by their letters: A, B, X, Y
+the same; L1 / R1 / L2 / R2 for L / R / ZL / ZR; Menu for +, View for -; the sticks and their clicks the same. On
+screen the Switch's button names become the Deck's (R2, Menu, View...; `D()` in app.cpp), and the menu says DECK.
+The Deck's 16:10 screen: the 16:9 picture fills its height and loses a little of its sides (the level is all there);
+the level box comes in from the cut edge. Saves go in Documents/Quagmire 3. It must be started from Steam ("Add a
+Non-Steam Game"), so that Steam Input gives the game the Deck's controls (and Steam's SDL). HOW-TO-INSTALL.txt in
+the Deck zip has the steps.
+
+## Training (Quagmire 3's own)
+
+Levels numbered **900 and up** in the levels folder are the training levels: `tools/make_campaign.py` puts them in a
+list of their own (`kTraining`), so they're never part of the campaign or its Level Select. On the Switch, the title
+screen's - menu has **Training**: a page listing the lessons reached so far (kept in `training.txt`; all of them once
+reached), any of which starts training from there. In training, lives never run out (health still drops, so you learn
+what hurts), going back a level by the start teleporter is off, the level box says "Training N", and finishing the
+last lesson goes back to the title. No rewards: it's purely help. On the Mac, they're ordinary files in the Levels
+folder, made and tested in the editor as usual.
+
+**Message signs** (sign types 4 and 5; in the editor, a selected sign's **9 / 0** goes through the colours and then
+these two; they show as a little speech box, "i" or "!"):
+- **4, intro message:** unseen in the game. It opens by itself once Sammy has beamed in and stands (can move).
+- **5, message at a spot:** unseen. It opens when Sammy's middle comes within 14 px across of it, from its floor up
+  90 px (the box drawn round it in the editor).
+- Each opens once per visit to the level (losing a life doesn't bring it back; coming to the level again does; on the
+  Mac, each play-test is a new visit). The game waits while it's up. For 1.5 s no press closes it (a bar fills
+  under the words), then any button does. It sits high on the screen, clear of the play.
+- Words in square brackets become each control as that machine has it: [move] [left] [right] [up] [down] [jump]
+  [throw] [aim] [power] [action] [rotor] [sniperaim] [pause] [menu].
+- They work in any level, so the main game can use them too. Sammy has no such signs (the "As in Sammy?" panel says so).
+
+The 15 lessons (900-914): Portal to Portal, Jumping, Ladders, Mind the Drop, Picking Things Up, Lifts, Bars, Throwing,
+Shot Power (with the scope), Meanies, Lock and Key, The Code Lock, The Rotor, Traps, Teleporters. Just the basics:
+the later surprises are left for the game. All flat floors; where a miss could happen there's a safe floor below and a ladder back up. Each
+was played through in the real game (the search, or the scripted presses).
 
 ## Music (Quagmire 3's own)
 
@@ -233,7 +293,7 @@ lower (or jump). Up to 5 lifts in a level, as in Sammy.
 
 In the editor the Lift tool (I) places one going across; select it and press X to make it go up and down, Z for the
 wide one, 9 / 0 for its speed (the lowest speed turns it round), - / = for how far it goes (shown by the dashed
-line). Move it with Select or the arrow keys; delete it with Erase. The sample level "014 Going Up" uses two.
+line). Move it with Select or the arrow keys; delete it with Erase.
 
 ## Walls, bars, trapdoors, signs and the code lock
 
@@ -273,7 +333,6 @@ it on original levels that have them).
   presses it. The right presses in the right order open it: a lift appears, or a wall goes away (**X** picks which).
   A wrong code just starts it again. Selected: **9 / 0** buttons, **- / =** code length.
 
-The samples "015 The Code" and "016 Hang On" use them.
 
 ## Finishing a level: the exit teleporter
 
@@ -525,7 +584,7 @@ Quagmire 3 adds, on top:
 from the Physics Lab is still there, switched off: `momentum 1` in `Documents/Quagmire 3/physics.txt` turns it back
 on (then downhill builds speed up to 4x, uphill is slower, a fast roll flies off a floor's end, a jump at speed goes
 further, landing on a downhill turns the fall into speed, and the **Boost item** tool (B) appears: top speed for
-6 s). The three Physics Lab samples that need it are kept in `levels/momentum/` and are no longer installed.
+6 s).
 
 ## Editor keys
 
@@ -583,7 +642,7 @@ Q and W; on the Switch L3, X and Up, since the Switch gives the rotor its own bu
 ## Level files
 
 Levels are saved in `Documents/Quagmire 3/Levels`, one text file per level, sorted by the number at the start of the
-file name. The first time the app runs it copies the sample levels there. The format is plain text:
+file name. The game's own levels are inside the program; this folder is for the editor. The format is plain text:
 
 ```
 quagmire3-level 1
@@ -616,13 +675,14 @@ The level area is Sammy's 640 x 480 screen.
 ## Building
 
 - Mac app: GitHub Actions workflow **Build Quagmire 3 for Mac** (`.github/workflows/quagmire3-mac.yml`), run by hand.
-  It builds, runs the self-test, makes `Quagmire 3.app` with SDL2 inside, and uploads `Quagmire 3.dmg` as the
+  It builds, makes `Quagmire 3.app` with SDL2 inside, and uploads `Quagmire 3.dmg` as the
   artifact **Quagmire3-Mac**.
-- By hand on a Mac or Linux machine with SDL2: `make`, then `./quagmire3`. `make test` runs the self-test.
+- By hand on a Mac or Linux machine with SDL2: `make`, then `./quagmire3`.
 
 ## Self-test
 
-`quagmire3 --selftest <levels folder>` plays the sample levels with scripted buttons and checks:
+`quagmire3 --selftest <levels folder>` (a development check, run before each release with its own test levels, which
+aren't part of the project) plays test levels with scripted buttons and checks:
 the rolling hop (56 px long, 19 px high, as recorded in the original), The Drop's 6-frame jump window and the hard
 version's 2-frame window, the boost gap, speed on hills, the teleporter maze (including its trap teleporter), using the exit, the rotor, rocks (three throws compared step by step with the original), the 10-rock limit, ducking, the red bird (walk, damage, stun), spikes, losing a life, and a long play-test of every enemy type.
 
@@ -692,5 +752,4 @@ back from the graphics chip.
   Game over plays the first Quagmire's witch laugh, with the lightest delay and reverb (`src/gameover_sound.inc`), in place of Sammy's 452
 - `src/original.cpp` a level as calls to Sammy's own level-building routines (used for the side-by-side checks), and
   the list of things in a level that Sammy can't have (the editor's "As in Sammy?")
-- `levels/` sample levels; `tools/make_samples.py` writes them
 - `mac/` app icon, Info.plist and the script that makes the app
