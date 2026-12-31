@@ -211,6 +211,39 @@ next level (losing a life keeps them), each shown on the status bar beside the k
 `item ammo10 x y`: 10 rocks to throw, as ammo 5 gives 5 (Quagmire 3 carries 10 at most, so it's a full load), and drawn as ammo 5's pile of rocks. In
 the editor's Items palette as "ammo 10". Level 5 (Firearms Training) has it, and the scope.
 
+## Order Levels (the Mac editor)
+
+**Cmd O** (or the panel's **Order levels**) shows every level numbered 1-899 as a picture, five to a row: a row is a
+block of 5, which share a background and platform look. Drag a level to a new place (near the top or bottom edge, it
+scrolls; the wheel scrolls too); the others close up. **Save order** (Cmd S) first copies the whole Levels folder to
+`Levels backup <date time>` beside it, then renumbers the files to the new order (1, 2, 3...). With **Moved levels
+take their new block's look** ticked, a level moved into another block takes the look most of that block's levels
+have. **Cancel** (Esc) changes nothing. The training levels (900 up) aren't in it.
+
+## Game Over (the Switch and the Deck)
+
+When the last life goes, the screen darkens in one steady fade, at an even rate, all the way to black in about three
+seconds; GAME OVER fades up over it and goes just before the black. Then the title comes in gently (1 s). The sound
+and the timing are as before. Sammy's own Game Over (the editor's play) is unchanged.
+
+## The blue hunter's sounds
+
+A blue hunter is heard doing everything (its throws, rolls, jumps, landings) at 60% of Sammy's volume, on two voices of
+its own, so it never cuts off Sammy's sounds (kSndHunter). The red twin is still silent but for its death: it moves
+as your mirror image, so its sounds would only double yours.
+
+## The landing clunk
+
+As in the first Quagmire, you hear the clunk whenever you land coming down faster than 6 px a tick: dropping from a
+raised floor to a lower one, a jump that lands lower than it left, a long fall. A jump that lands where it left is
+silent. It doesn't hurt you: falls hurt exactly as in Sammy, and a landing that hurts plays the clunk at full volume, as
+before; one that doesn't plays it a touch quieter (80%). Sammy's own build is unchanged (Params::landClunk, off there).
+
+## The arm at the start (the Switch and the Deck)
+
+While Sammy beams in, at a level's start or after a life is lost, his arm is held forward and a little up (aim 8), as
+the right stick's aim is, so it isn't seen lowering from Sammy's own start (straight up).
+
 ## Steam Deck
 
 The Steam Deck build is the Switch's game for Linux: `-DQ3_DECK`, built on Linux against SDL2 (the Deck provides it),

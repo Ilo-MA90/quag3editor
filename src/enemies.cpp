@@ -1806,7 +1806,7 @@ bool rockHitsFoe(Foe& f, const QR& rock, FoeWorld& w) {
     if (t == 9 && st >= 500) return false;
     if (t == 28) {                                                       // (the angel: struck, she fades and comes back far off)
         if (f.st >= 500 || f.alpha < 200 || !sect(f.r, rock)) return false;
-        f.st = 500; sound(w, 398); sound(w, 489); return true;   // (the rock's knock, and her cry)
+        f.st = 500; sound(w, 489); return true;   // (her cry; 398 was the teleporter beam, played here by mistake)
     }
     if (t == 27) {                                                       // (the zombie: only its head puts it down)
         if (st != 20 && st != 30 && st != 31) return false;

@@ -35,6 +35,8 @@ struct Params {
                               // picked up, 487 a key opening its wall (Sammy's own: false, his 431 for the switch code)
     int barHold = 0;          // (Quagmire 3) ticks (30 a second) after catching a bar in which he can't let go or jump off it,
                               // nor roll off its end; and he lets go only on a fresh press, not a held key. Sammy's own is 0
+    bool landClunk = false;   // (Quagmire 3) the clunk on any landing coming down faster than 6 px a tick, hurt or not, as in
+                              // the first Quagmire (its CODE 2 $7776 / $74A6). Sammy's own: only when the landing hurts (over 12)
     int pickReach = 2;        // (Quagmire 3) px either side of Sammy's box in which Q / X picks an item up. Sammy's own is
                               // -5 (his box narrowed by 5 each side: he had to be all but exactly over it)
 };
@@ -175,6 +177,8 @@ constexpr int kAmmoStart = 10;           // Sammy starts a level with 10 rocks; 
 constexpr int kThrowDelay = 10;          // frames from pressing fire to the rock leaving Sammy's hand
 // Sammy aims by the pointer's height on the screen: 17 bands of 28 px, band 9 (level) is y 174-201.
 inline int aimBandFromY(float y) { int b = (int)std::floor((y - 174) / 28) + kAimLevel; return b < 1 ? 1 : b > kAimBands ? kAimBands : b; }
+constexpr int kSndSoft = 1 << 19;     // (Quagmire 3) a little quieter: the landing clunk when it doesn't hurt
+constexpr int kSndHunter = 1 << 18;   // (Quagmire 3) a blue hunter's sound: on its own two voices, quieter (Sammy's never cut off)
 constexpr int kSndIfQuiet = 1 << 17;   // a sound that plays only if neither voice is playing anything
 constexpr int kSndIfNoPri3 = 1 << 16;  // a sound (in Sammy::sounds) that plays only if neither voice is playing a priority-3 sound
 struct Shot { float x, y; int dx, dy, age; int st = 0; QR r{}, fr{}; bool on = true; bool straight = false;

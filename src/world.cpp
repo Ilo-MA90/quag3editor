@@ -903,7 +903,9 @@ static void twinsTick(const Level& L, Sammy& s, const Params& P, const Input& in
             if (!blue) { t.thrown.dx = (int)std::lround(t.thrown.dx * 1.25f); t.thrown.dy = (int)std::lround(t.thrown.dy * 1.25f); }   // (the red twin's fly a quarter faster)
             throwRock(t);
         }
-        for (int id : t.sounds) if (id == 410) s.sounds.push_back(id);   // (only its dying sound is heard)
+        for (int id : t.sounds) if (id == 410) s.sounds.push_back(id);   // (only its dying sound is heard...
+                                   else if (t.twinKind == 1 && (id & 0xFFFF) < 470) s.sounds.push_back(id | kSndHunter);   // ...but a blue hunter is heard
+                                   //  doing everything, a little quieter, on voices of its own: it moves by itself, and its sounds warn you
         if (!blue && !ghost && s.lockOn && s.lockT == 0 && t.lockT == 1 && t.lockBtn > 0) { s.lockT = 1; s.lockBtn = t.lockBtn; }   // he pressed a lock button
         if (!blue && !ghost && t.pickNow && t.pickItem >= 0 && !t.twinZap) {  // bent down: the item is used up, on him
             size_t q = (size_t)t.pickItem; int type = 0;

@@ -24,8 +24,10 @@ struct MusicTrack { int rate; long frames; long loopAt; const uint32_t* d; };   
 // way the Mac's output stage did. The Switch also gets a longer buffer, so the sound never runs dry between frames.
 namespace {
 const SammySound kIntro = {425, kIntroRate, 3, kIntroPcm, (unsigned)sizeof kIntroPcm};   // the first Quagmire's fanfare
-struct Voice { const SammySound* s = nullptr; double pos = 0; float lp1 = 0, lp2 = 0, k = 1; };
-Voice voice[3];                                     // Sammy's two channels, and one for the fanfare
+struct Voice { const SammySound* s = nullptr; double pos = 0; float lp1 = 0, lp2 = 0, k = 1, gain = 1; };
+Voice voice[5];                                     // Sammy's two channels, one for the fanfare, and (Quagmire 3) the blue hunters' two
+constexpr float kSoftGain = 0.8f;                   // (Quagmire 3) the landing clunk when it doesn't hurt: a touch quieter
+constexpr float kHunterGain = 0.6f;                 // (Quagmire 3) a blue hunter's sounds: Sammy's own, a little quieter
 SDL_AudioDeviceID dev = 0;
 int devRate = 44100, devChannels = 1;
 bool isMuted = false;
@@ -50,8 +52,8 @@ inline float smp(const SammySound* s, long k) {
     if (k >= (long)s->len) return 0.0f;
     return ((int)s->data[k] - 128) / 128.0f;
 }
-void start(Voice& v, const SammySound* s) {
-    v.s = s; v.pos = 0; v.lp1 = v.lp2 = 0;
+void start(Voice& v, const SammySound* s, float gain = 1) {
+    v.s = s; v.pos = 0; v.lp1 = v.lp2 = 0; v.gain = gain;
     double fc = 0.45 * s->rate; if (fc > 0.45 * devRate) fc = 0.45 * devRate;      // just under half the sound's own rate
     v.k = (float)(1.0 - std::exp(-2.0 * 3.14159265358979 * fc / devRate));
 }
@@ -124,7 +126,7 @@ void mix(void*, Uint8* out8, int bytes) {
             float p0 = smp(v.s, k - 1), p1 = smp(v.s, k), p2 = smp(v.s, k + 1), p3 = smp(v.s, k + 2);   // Catmull-Rom
             float x = p1 + 0.5f * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
             v.lp1 += v.k * (x - v.lp1); v.lp2 += v.k * (v.lp1 - v.lp2);              // two gentle poles
-            acc += v.lp2;
+            acc += v.lp2 * v.gain;
             v.pos += (double)v.s->rate / devRate;
         }
         float y = acc * 0.4f;                                    // (as loud as before: 96 a step, each voice)
@@ -192,7 +194,8 @@ bool init() {
 static constexpr float kAngelCryGain = 0.5f, kAngelSingGain = 1.6f;
 static constexpr float kJingleGain = 0.32f, kKeyGain = 0.25f;     // (Quagmire 3) the jingle (485) and the key picked up (486): quieter   // (Quagmire 3) the angel: her cry quieter, her singing louder
 void play(int id) {
-    const bool ifFree = (id & (1 << 16)) != 0, ifQuiet = (id & (1 << 17)) != 0; id &= 0xFFFF;
+    const bool ifFree = (id & (1 << 16)) != 0, ifQuiet = (id & (1 << 17)) != 0, hunter = (id & (1 << 18)) != 0, soft = (id & (1 << 19)) != 0; id &= 0xFFFF;
+    const int b = hunter ? 3 : 0;                                  // (Sammy's voices 0-1; a blue hunter's 3-4)
     if ((id >= 470 && id <= 478) || (id >= 480 && id <= 499)) {   // (Quagmire 3: a ninja's, a zombie's, the locks', the angel's)
         if (!dev) return;
         if (id == 488) return;                                   // (488: none)
@@ -210,15 +213,15 @@ void play(int id) {
     if (id == 452) { playClip(kGameOverMuLaw, (long)sizeof kGameOverMuLaw / 2); return; }   // (Quagmire 3: game over is the first Quagmire's witch laugh)
     const SammySound* s = find(id); if (!s || !dev) return;
     SDL_LockAudioDevice(dev);
-    if (ifQuiet && (voice[0].s || voice[1].s)) { SDL_UnlockAudioDevice(dev); return; }
-    if (ifFree) for (int i = 0; i < 2; i++) if (voice[i].s && voice[i].s->pri == 3) { SDL_UnlockAudioDevice(dev); return; }   // (CODE 1 $534E)
+    if (ifQuiet && (voice[b].s || voice[b + 1].s)) { SDL_UnlockAudioDevice(dev); return; }
+    if (ifFree) for (int i = b; i < b + 2; i++) if (voice[i].s && voice[i].s->pri == 3) { SDL_UnlockAudioDevice(dev); return; }   // (CODE 1 $534E)
     int slot = -1;
-    for (int i = 0; i < 2 && slot < 0; i++) if (!voice[i].s) slot = i;
+    for (int i = b; i < b + 2 && slot < 0; i++) if (!voice[i].s) slot = i;
     if (slot < 0) {                                                       // both busy: the lower priority one gives way
-        int lo = voice[0].s->pri <= voice[1].s->pri ? 0 : 1;
+        int lo = voice[b].s->pri <= voice[b + 1].s->pri ? b : b + 1;
         if (s->pri >= voice[lo].s->pri) slot = lo;
     }
-    if (slot >= 0) start(voice[slot], s);
+    if (slot >= 0) start(voice[slot], s, hunter ? kHunterGain : soft ? kSoftGain : 1.0f);
     SDL_UnlockAudioDevice(dev);
 }
 void playIntro() { if (!dev) return; SDL_LockAudioDevice(dev); start(voice[2], &kIntro); SDL_UnlockAudioDevice(dev); }
