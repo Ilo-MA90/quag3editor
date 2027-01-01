@@ -183,6 +183,9 @@ struct App {
         P.batHurt = 2;                                          // (Quagmire 3: a bat drains half as fast again, 45 a second)
         P.mineKills = true;                                     // (Quagmire 3: one blast and he's gone)
         P.lockFx = true;                                        // (Quagmire 3: its own lock sounds)
+        P.armStep = 3;                                          // (Quagmire 3: the arm goes up for a bar three times as fast)
+        P.barFall = true;                                       // (Quagmire 3: struck down on a bar, he falls and dies where he lands)
+        P.duckFire = true;                                      // (Quagmire 3: ducked, fire throws straight ahead from his gun)
         P.landClunk = true;                                     // (Quagmire 3: the first Quagmire's clunk on landing from a drop)
         P.barHold = 30;                                         // (Quagmire 3: a second's hold on a caught bar)
         P.ammoMax = 10;                                         // (Quagmire 3: at most 10 rocks, so they're worth saving)
@@ -1043,7 +1046,7 @@ struct App {
         g.rect(nxDst.x + kSideX * sx, nxDst.y + 448 * sy, kLevelW * sx, (kLevelH - 448) * sy, rgb(0x000000, (Uint8)(255 * a * 0.15f * blur)));
     }
     static constexpr int kCanvasW = 854, kSideX = 107;             // 16:9 at Sammy's 480 lines: the level in the middle, its background continued at the sides
-    static constexpr const char* kBuild = "v0.0.7";
+    static constexpr const char* kBuild = "v0.0.16";
     // the game (as the Quagmire and Sammy ports): a title screen, + starts a new game, the levels in order; every 5th
     // level is a checkpoint, kept in progress.txt (the furthest level reached), and Level Select starts at any one reached
     int nxMode = 3;                                                 // not playing: 0 the title screen, 1 My Levels (the SD card's), 2 the end, 3 the start-up card
@@ -1571,6 +1574,7 @@ struct App {
             if (sam.sniper && !sam.dead && sam.health > 0 && sam.ninjaT == 0 && (sam.st == 12 || sam.st == 13 || sam.st == 14) && !sam.won) {   // (Quagmire 3: the sniper's barrel on his arm)
                 float hx, hy, ux, uy; sniperBarrel(sam, hx, hy, ux, uy); look.barrel(hx, hy, ux, uy, kBarrelLen); }
                        for (auto& t : sam.twins) {      // the red twins and blue hunters
+                           if (t.twinKind == 3) { look.tint(0); look.thief(t); continue; }   // (the key thief: his own pictures)
                            look.tint(t.flashT > 0 && (t.flashT / 2) % 2 == 0 ? 3 : t.twinKind == 2 ? 4 : t.twinKind == 1 ? 2 : 1);
                            Uint8 a = 255;                                // (the white twin: a slow, faint flicker)
                            if (t.twinKind == 2) a = (Uint8)(175 + 55 * std::sin(sam.t * 0.11) + 15 * std::sin(sam.t * 0.53));

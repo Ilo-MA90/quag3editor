@@ -13,6 +13,7 @@
 #include "zombie_sounds.inc"
 #include "angel_sounds.inc"
 #include "lock_sounds.inc"
+#include "acid_sounds.inc"
 #include <cstdint>
 // (Quagmire 3) the music: see "the music" below
 struct MusicTrack { int rate; long frames; long loopAt; const uint32_t* d; };   // (loopAt: where the start comes in again)
@@ -37,6 +38,7 @@ struct Clip { bool on = false; double pos = 0; const unsigned char* d = nullptr;
 struct UiClip { const short* d = nullptr; long n = 0; double pos = 0; } uiClip;   // (the menu's click)
 // (Quagmire 3) the ninjas' footsteps and calls (470-478): three voices of their own, so they never cut off Sammy's
 // sounds; each plays a touch higher or lower (up to 4%), so a pack of ninjas don't sound like one
+struct AcidV { const short* d = nullptr; long n = 0; double pos = 0; float fade = 1, step = 0; } acidV[2];   // (Quagmire 3) the acid's sizzle, its drain
 struct NClip { const short* d = nullptr; long n = 0; double pos = 0, rate = 1; float gain = 1; bool call = false, angel = false; } nclip[3];
 // (Quagmire 3) the angel's singing: quiet when she is far, louder as she nears, with more echo (a feedback delay,
 // on her voice alone). The app sets the targets each frame from the nearest singing angel; they glide there.
@@ -156,6 +158,12 @@ void mix(void*, Uint8* out8, int bytes) {
             angPos = (angPos + 1) % N;
             yl += dry + tapL * angEcho; yr += dry + tapR * angEcho;
         }
+        for (auto& c : acidV) if (c.d) {                         // (Quagmire 3) the acid's sizzle and drain, on voices of their own
+            long k = (long)c.pos;
+            if (k + 1 >= c.n || c.fade <= 0) { c.d = nullptr; continue; }
+            float t = (float)(c.pos - k), v = (c.d[k] * (1 - t) + c.d[k + 1] * t) / 32768.0f * c.fade; c.pos += (double)kNinjaRate / devRate;
+            c.fade -= c.step; yl += v; yr += v;
+        }
         if (uiClip.d) {                                          // the menu's click
             long k = (long)uiClip.pos;
             if (k + 1 >= uiClip.n) uiClip.d = nullptr;
@@ -194,6 +202,13 @@ bool init() {
 static constexpr float kAngelCryGain = 0.5f, kAngelSingGain = 1.6f;
 static constexpr float kJingleGain = 0.32f, kKeyGain = 0.25f;     // (Quagmire 3) the jingle (485) and the key picked up (486): quieter   // (Quagmire 3) the angel: her cry quieter, her singing louder
 void play(int id) {
+    if ((id & 0xFFFF) == 479 || (id & 0xFFFF) == 500) {          // (Quagmire 3) the acid: 479 its sizzle (with kSndStop: fade it out), 500 its drain
+        if (!dev) return; SDL_LockAudioDevice(dev);
+        AcidV& c = acidV[(id & 0xFFFF) == 500 ? 1 : 0];
+        if (id & (1 << 20)) { if (c.d) c.step = 1.0f / (0.08f * devRate); }
+        else { c.d = (id & 0xFFFF) == 500 ? kAcidDrainSnd : kAcidHiss; c.n = (long)((id & 0xFFFF) == 500 ? sizeof kAcidDrainSnd : sizeof kAcidHiss) / 2; c.pos = 0; c.fade = 1; c.step = 0; }
+        SDL_UnlockAudioDevice(dev); return;
+    }
     const bool ifFree = (id & (1 << 16)) != 0, ifQuiet = (id & (1 << 17)) != 0, hunter = (id & (1 << 18)) != 0, soft = (id & (1 << 19)) != 0; id &= 0xFFFF;
     const int b = hunter ? 3 : 0;                                  // (Sammy's voices 0-1; a blue hunter's 3-4)
     if ((id >= 470 && id <= 478) || (id >= 480 && id <= 499)) {   // (Quagmire 3: a ninja's, a zombie's, the locks', the angel's)
@@ -234,7 +249,7 @@ void playClick(bool choose) {
 void playClip(const unsigned char* d, long frames) { if (!dev) return; SDL_LockAudioDevice(dev); startClip.on = true; startClip.pos = 0; startClip.d = d; startClip.n = frames; SDL_UnlockAudioDevice(dev); }
 void playStart() { playClip(kStartMuLaw, (long)sizeof kStartMuLaw / 2); }
 void stopIntro() { if (!dev) return; SDL_LockAudioDevice(dev); voice[2].s = nullptr; SDL_UnlockAudioDevice(dev); }
-void stopAll() { if (!dev) return; SDL_LockAudioDevice(dev); for (auto& v : voice) v.s = nullptr; for (auto& c : nclip) c.d = nullptr; startClip.on = false; SDL_UnlockAudioDevice(dev); }
+void stopAll() { if (!dev) return; SDL_LockAudioDevice(dev); for (auto& v : voice) v.s = nullptr; for (auto& c : nclip) c.d = nullptr; for (auto& c : acidV) c.d = nullptr; startClip.on = false; SDL_UnlockAudioDevice(dev); }
 void music(int id, float fadeOut, float fadeIn) {
     if (!dev) return;
     if (id >= (int)(sizeof kTracks / sizeof kTracks[0])) id = -1;
